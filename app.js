@@ -2515,7 +2515,7 @@ $('btnVistaInforme')?.addEventListener('click', renderVistaInforme);
 ['repPrivacidad', 'repDesde', 'repHasta'].forEach(id => $(id)?.addEventListener('change', () => { if ($('repVistaPrevia')?.style.display === 'block') renderVistaInforme(); }));
 
 /* ---------- Exportación a PDF ---------- */
-$('btnExportarInforme')?.addEventListener('click', () => {
+function generarInformePDF() {
   const J = window.jspdf?.jsPDF;
   if (!J) { alert('No se pudo cargar el generador de PDF. Revisa tu conexión a internet y vuelve a intentarlo.'); return; }
   const desde = $('repDesde').value, hasta = $('repHasta').value;
@@ -2623,7 +2623,77 @@ $('btnExportarInforme')?.addEventListener('click', () => {
   }
   const sufijo = P.activa ? '_' + normTxt(P.sel).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
   doc.save(`informe_economico${sufijo}_${new Date().toISOString().slice(0, 10)}.pdf`);
-});
+}
+
+/* ---------- Ventana flotante «¿Para quién está destinado este informe?» ---------- */
+(function initModalInforme() {
+  let elegido = '', origenFoco = null;
+  const modal = () => $('repModal'), lista = () => $('repModalLista');
+
+  function pintar() {
+    const cont = lista(); if (!cont) return;
+    const q = normTxt($('repModalBuscar')?.value || '');
+    const items = [{ nombre: '', etiqueta: 'Uso interno / Todos los nombres visibles', tag: '' }]
+      .concat(listaTerceros().map(t => ({ nombre: t.nombre, etiqueta: t.nombre, tag: t.origen === 'aliado' ? 'Aliado' : 'Donante / proveedor' })))
+      .filter(it => !q || it.nombre === '' && normTxt(it.etiqueta).includes(q) || normTxt(it.nombre).includes(q));
+    cont.innerHTML = items.length ? items.map(it =>
+      `<button type="button" class="rep-op" role="radio" aria-checked="${it.nombre === elegido}" data-v="${esc(it.nombre)}"><span class="rep-op-punto"></span><span class="rep-op-nombre">${esc(it.etiqueta)}</span>${it.tag ? `<span class="rep-op-tag">${esc(it.tag)}</span>` : ''}</button>`
+    ).join('') : '<p class="rep-modal-vacio">No hay coincidencias.</p>';
+  }
+  function abrir() {
+    const m = modal(); if (!m) { generarInformePDF(); return; }   // si el modal no existe, se conserva el comportamiento anterior
+    if (!movimientosInforme().length) { alert('No hay movimientos en el periodo seleccionado.'); return; }
+    renderSelectorInforme();                      // refresca la lista con los aliados/donantes actuales
+    elegido = $('repPrivacidad')?.value || '';    // preselecciona lo que ya estaba elegido en la página
+    origenFoco = document.activeElement;
+    if ($('repModalBuscar')) $('repModalBuscar').value = '';
+    pintar();
+    m.hidden = false; document.body.style.overflow = 'hidden';
+    (lista().querySelector('[aria-checked="true"]') || $('repModalGenerar'))?.scrollIntoView({ block: 'nearest' });
+    $('repModalGenerar')?.focus();
+  }
+  function cerrar() {
+    const m = modal(); if (!m || m.hidden) return;
+    m.hidden = true; document.body.style.overflow = '';
+    try { origenFoco?.focus(); } catch (_) {}
+  }
+  function confirmar() {
+    const sel = $('repPrivacidad');
+    if (sel) {
+      if (![...sel.options].some(o => o.value === elegido)) elegido = '';
+      sel.value = elegido;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));   // sincroniza la vista previa si estaba abierta
+    }
+    cerrar();
+    generarInformePDF();
+  }
+
+  $('btnExportarInforme')?.addEventListener('click', abrir);
+  $('repModalCancelar')?.addEventListener('click', cerrar);
+  $('repModalX')?.addEventListener('click', cerrar);
+  $('repModalGenerar')?.addEventListener('click', confirmar);
+  $('repModalBuscar')?.addEventListener('input', pintar);
+  modal()?.addEventListener('mousedown', e => { if (e.target === modal()) cerrar(); });
+  lista()?.addEventListener('click', e => {
+    const b = e.target.closest('.rep-op'); if (!b) return;
+    elegido = b.dataset.v || '';
+    lista().querySelectorAll('.rep-op').forEach(x => x.setAttribute('aria-checked', String(x === b)));
+  });
+  $('repModalBuscar')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); const p = lista().querySelector('.rep-op'); if (p && normTxt($('repModalBuscar').value)) { elegido = p.dataset.v || ''; pintar(); } }
+  });
+  document.addEventListener('keydown', e => {
+    const m = modal(); if (!m || m.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); cerrar(); return; }
+    if (e.key === 'Tab') {    // el foco se queda dentro de la ventana
+      const f = [...m.querySelectorAll('button, input')].filter(x => !x.disabled && x.offsetParent !== null);
+      if (!f.length) return;
+      const p = f[0], u = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === p) { e.preventDefault(); u.focus(); }
+      else if (!e.shiftKey && document.activeElement === u) { e.preventDefault(); p.focus(); }
+    }
+  });
+})();
 
 // Inicializar caja al cargar
 renderEquipo();
