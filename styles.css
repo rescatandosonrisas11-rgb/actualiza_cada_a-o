@@ -114,7 +114,20 @@ ul{margin:0;padding:0;list-style:none}
 /* ============================================================
    NOSOTROS
    ============================================================ */
-.nosotros{display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(2rem,5vw,4rem);align-items:start}
+.nosotros{display:flex;flex-direction:column;gap:clamp(2.4rem,5vw,3.8rem)}
+/* ambas filas usan las mismas columnas que el hero de portada (1.08fr / .92fr) para que queden alineadas */
+.nosotros-top,.nosotros-fila{display:grid;grid-template-columns:1.08fr .92fr;gap:clamp(2rem,5vw,4.5rem);align-items:center}
+.nosotros-top{align-items:stretch}
+.nosotros-top > *{min-width:0}
+.nosotros-top .cita{height:100%;display:flex;flex-direction:column;justify-content:center}
+.nosotros-top .mini-grid{margin-top:0;grid-template-rows:1fr 1fr;align-content:stretch}
+.nosotros-top .mini{display:flex;flex-direction:column;justify-content:center}
+.nosotros-texto,.nosotros-hero{min-width:0}
+.nosotros-hero{padding-bottom:1.4rem}
+.nosotros-hero[hidden]{display:none}
+/* sin imagen en el segundo hero: el texto queda centrado y limpio, sin hueco */
+.nosotros-fila:has(.nosotros-hero[hidden]){grid-template-columns:minmax(0,780px);justify-content:center}
+.nosotros-fila:has(.nosotros-hero[hidden]) .valores{justify-content:center}
 .nosotros p{color:var(--gris);font-size:1.03rem}
 .nosotros strong{color:var(--tinta);font-weight:800}
 .valores{display:flex;flex-wrap:wrap;gap:.55rem;margin-top:1.6rem}
@@ -532,6 +545,8 @@ display: none !important; visibility: hidden !important;
 .f-lb{font-size:.8rem;font-weight:700;display:block;margin-bottom:.3rem}
 .chip-eq{display:inline-flex;align-items:center;gap:.4rem;background:var(--crema);border:1px solid rgba(45,42,38,.1);border-radius:999px;padding:.3rem .5rem .3rem .8rem;font-size:.8rem;margin:.2rem .3rem .2rem 0}
 .chip-eq button{border:none;background:rgba(230,57,70,.12);color:var(--rojo);border-radius:50%;width:20px;height:20px;cursor:pointer;line-height:1}
+.chip-eq button.eq-edit{background:rgba(27,154,170,.15);color:var(--verde-osc);font-size:.68rem;padding:0}
+.chip-eq button.eq-edit:hover{background:rgba(27,154,170,.3)}
 .badge-r{display:inline-block;font-size:.68rem;font-weight:800;padding:.1rem .5rem;border-radius:999px}
 
 /* ===== NAVIDAD ===== */
@@ -707,3 +722,76 @@ min-height:110px !important;
 /* Movido desde bloque <style> interno (#adminDistPresupuesto) */
 #adminDistPresupuesto > summary::-webkit-details-marker{display:none}
 #adminDistPresupuesto[open] > summary span:last-child{transform:rotate(180deg);display:inline-block}
+
+/* ============================================================
+   HERO 2 — recuadro junto a «Quiénes somos» (imagen editable desde el Panel Administrador)
+   Mismo ancho de columna, proporción, marco y sombra que el hero de portada, con ligera inclinación a la derecha.
+   ============================================================ */
+.hero2-marco{position:relative;margin:0;width:100%;border-radius:28px;padding:14px;background:linear-gradient(150deg,var(--dorado-cl),var(--rojo) 45%,var(--verde));box-shadow:var(--sombra-fuerte);transform:rotate(3deg)}
+/* guirnalda de lucecitas sobre el marco */
+.hero2-marco::before{content:"";position:absolute;z-index:3;left:7%;right:7%;top:-8px;height:16px;pointer-events:none;
+  background:
+    radial-gradient(circle,var(--dorado-cl) 0 4px,transparent 5px) 0 0/102px 16px repeat-x,
+    radial-gradient(circle,var(--rojo-cl) 0 4px,transparent 5px) 34px 0/102px 16px repeat-x,
+    radial-gradient(circle,var(--verde-cl) 0 4px,transparent 5px) 68px 0/102px 16px repeat-x;
+  filter:drop-shadow(0 0 5px rgba(255,209,102,.85))}
+.hero2-foto{position:relative;z-index:1;border-radius:18px;overflow:hidden;aspect-ratio:4/4.6;background:var(--crema-2)}
+.hero2-foto img{width:100%;height:100%;object-fit:cover;display:block}
+.hero2-foto::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 58%,rgba(20,63,43,.34));pointer-events:none}
+.hero2-chip{position:absolute;z-index:4;left:-18px;bottom:-18px;max-width:230px;background:#fff;border-radius:18px;padding:.85rem 1.15rem;box-shadow:var(--sombra-fuerte);display:flex;align-items:center;gap:.7rem;transform:rotate(-3deg)}
+.hero2-chip .emoji{font-size:1.4rem;line-height:1}
+.hero2-chip b{display:block;font-family:"Fraunces",Georgia,serif;font-size:.98rem;line-height:1.1}
+.hero2-chip span:not(.emoji){font-size:.72rem;font-weight:700;color:var(--gris);text-transform:uppercase;letter-spacing:.08em}
+@media (max-width:980px){
+  .nosotros-top,.nosotros-fila,.nosotros-fila:has(.nosotros-hero[hidden]){grid-template-columns:1fr}
+  .nosotros-fila:has(.nosotros-hero[hidden]) .valores{justify-content:flex-start}
+  .nosotros-top .mini-grid{grid-template-rows:auto}
+  .nosotros-hero{width:min(100%,440px);margin-inline:auto;padding:.4rem .6rem 1.4rem}
+  .hero2-marco{transform:rotate(2deg)}
+  .hero2-chip{transform:rotate(-2deg)}
+}
+@media (max-width:640px){
+  .hero2-chip{left:6px;bottom:-14px;padding:.7rem .9rem}
+}
+
+/* ============================================================
+   GALERÍA — vista nítida momentánea (solo fotos con autorización)
+   ============================================================ */
+.galeria-item.revelada img{filter:none}
+.galeria-item.mostrar-privacidad:not(.puede-revelar) .privacidad-overlay{cursor:default}
+.privacidad-overlay .btn-ver-nitida{position:absolute;top:8px;right:8px;margin:0;border:1px solid rgba(255,255,255,.75);background:rgba(0,0,0,.35);color:#fff;border-radius:999px;padding:.22rem .6rem;font:inherit;font-size:.64rem;font-weight:800;line-height:1.2;cursor:pointer;transition:background .2s}
+.privacidad-overlay .btn-ver-nitida:hover,.privacidad-overlay .btn-ver-nitida:focus-visible{background:rgba(255,255,255,.32);outline:none}
+.galeria-item.revelada{outline:3px solid var(--dorado);outline-offset:-3px}
+
+
+/* ---------- Editor de responsables ---------- */
+.eq-editor{margin-top:1rem;padding:1rem;background:var(--crema);border:1.5px solid rgba(27,154,170,.35);border-radius:14px}
+.eq-chks{display:flex;flex-wrap:wrap;gap:.45rem .5rem;margin-top:.3rem}
+.eq-chk{display:inline-flex;align-items:center;gap:.35rem;background:#fff;border:1px solid rgba(45,42,38,.12);border-radius:999px;padding:.35rem .75rem;font-size:.82rem;cursor:pointer}
+.eq-chk input{accent-color:var(--verde-osc,#147A8A)}
+
+/* ---------- Lista flotante de Proveedor / Donante ---------- */
+.ac-wrap{position:relative}
+.ac-lista{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:60;background:#fff;border:1.5px solid rgba(27,154,170,.4);border-radius:12px;box-shadow:0 10px 26px rgba(45,42,38,.16);max-height:260px;overflow-y:auto}
+.ac-item{display:flex;flex-direction:column;gap:.1rem;padding:.55rem .8rem;cursor:pointer;border-bottom:1px solid rgba(45,42,38,.06)}
+.ac-item:last-child{border-bottom:none}
+.ac-item:hover,.ac-item.on{background:rgba(27,154,170,.12)}
+.ac-n{font-weight:700;font-size:.88rem}
+.ac-m{font-size:.74rem;color:var(--gris)}
+.ac-vacio{padding:.65rem .8rem;font-size:.8rem;color:var(--gris)}
+
+/* ---------- Vista previa del informe ---------- */
+.rep-prev{margin-top:1.2rem;background:#fff;border:1px solid rgba(45,42,38,.12);border-radius:14px;padding:1rem}
+.rep-prev h4{margin:0 0 .5rem;font-size:1.05rem;border-bottom:3px solid #ffb703;display:inline-block;padding-bottom:.2rem}
+.rep-prev h4 small{font-weight:500;color:var(--gris);font-size:.75rem}
+.rep-nota-priv{background:rgba(255,183,3,.18);border-radius:10px;padding:.5rem .7rem;font-size:.8rem;margin:.5rem 0}
+.rep-scroll{overflow-x:auto}
+.rep-tabla{width:100%;border-collapse:collapse;font-size:.78rem;min-width:760px}
+.rep-tabla th{background:#1b9aaa;color:#fff;text-align:left;padding:.5rem .55rem}
+.rep-tabla td{padding:.45rem .55rem;vertical-align:top;border-bottom:1px solid rgba(45,42,38,.06)}
+.rep-tabla tbody tr:nth-child(odd){background:#fff9f0}
+.rep-monto{text-align:right;font-weight:800;white-space:nowrap}
+.rep-monto.ing{color:#147a8a}
+.rep-monto.egr{color:#c1121f}
+.rep-tot{display:flex;flex-wrap:wrap;gap:1.2rem;margin:.8rem 0 0;font-size:.88rem}
+.rep-vacio{margin:0;color:var(--gris);font-size:.9rem}

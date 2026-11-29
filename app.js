@@ -89,7 +89,7 @@ const CLAVE_ADMIN = "sonrisa2025";   // <-- Cambia esta clave si quieres
    Publicar nunca borra nada sin avisarte, y siempre queda una copia anterior para deshacer.
    ============================================================ */
 const NUBE_URL = "https://script.google.com/macros/s/AKfycbxGw8P7sOfUUG2Te07jjYSR4HZpgwtl13Pl_PL5F6fJxphZhsZ2I-6adnscWLpV3mBF/exec";   // ← URL de tu Apps Script (termina en /exec). Ver tarjeta ☁️ del panel.
-const NUBE_CLAVES = ['hero_img_v1', 'destacadas_v1', 'proyectos_meta_v2', 'videos_v1', 'audios_url_v1', 'aliados_publicos_v1', 'meta_campana_2026'];
+const NUBE_CLAVES = ['hero_img_v1', 'hero2_img_v1', 'destacadas_v1', 'proyectos_meta_v2', 'videos_v1', 'audios_url_v1', 'aliados_publicos_v1', 'meta_campana_2026'];
 const NUBE = { datos: null, actualizado: null, estado: 'sin-url', error: '', cargando: null, promptHecho: false };
 const NUBE_MAX_AUDIO = 9 * 1024 * 1024;
 const _NUBE_ROT = { hero: 'Imagen de portada', fotos: 'Fotos', videos: 'Videos', aliados: 'Aliados', audios: 'Canciones' };
@@ -111,7 +111,7 @@ function nubeMarcarCambios() {
 }
 
 function nubeRefrescarPublico() {
-  [renderHeroPublico, renderGaleriaPublica, renderVideosPublicos, renderAliadosPublicos, renderMetaPublica, cargarPistas]
+  [renderHeroPublico, renderHero2Publico, renderGaleriaPublica, renderVideosPublicos, renderAliadosPublicos, renderMetaPublica, cargarPistas]
     .forEach(fn => { try { const r = fn(); if (r && r.catch) r.catch(() => {}); } catch (e) { console.warn('Nube/refrescar:', e); } });
 }
 
@@ -153,7 +153,7 @@ function nubeResumen(d) {
   const dest = _nubeParse(d.destacadas_v1, []), proy = _nubeParse(d.proyectos_meta_v2, []);
   const fotos = dest.filter(f => f && f.blobId).length + proy.reduce((n, p) => n + ((p && p.fotos) || []).filter(f => f && f.blobId).length, 0);
   return {
-    hero: d.hero_img_v1 ? 1 : 0, fotos,
+    hero: (d.hero_img_v1 ? 1 : 0) + (d.hero2_img_v1 ? 1 : 0), fotos,
     videos: _nubeParse(d.videos_v1, []).filter(v => v && v.yt).length,
     aliados: _nubeParse(d.aliados_publicos_v1, []).length,
     audios: _nubeParse(d.audios_url_v1, []).length
@@ -242,6 +242,19 @@ async function _nubeFotoDeBlob(blobId, mapa, prog, difuminar, respaldoUrl, etiqu
   // La clave incluye el CONTENIDO: si reemplazas una foto, se vuelve a subir; si cambias “rostros protegidos”, también.
   return _nubeSubirImagen(data, 'img:' + blobId + ':' + _nubeHash(data) + (difuminar ? ':b' : ':n'), mapa, prog, difuminar);
 }
+/**
+ * Vista nítida opcional (LOPDP). SOLO si el administrador marcó “Nítida al tocar” en una foto protegida
+ * se publica TAMBIÉN la copia nítida. Sin esa marca, en la nube únicamente existe la versión difuminada.
+ */
+async function _nubeAdjuntarNitida(f, orig, mapa, prog, antes) {
+  let url = '';
+  if (f.privacy && f.reveal && orig && f.blobId) {
+    url = /^https?:\/\//i.test(orig)
+      ? (f.nitidaId || (antes && antes.nitidaId) || '')                      // la foto vino de la nube: se conserva lo ya publicado
+      : await _nubeFotoDeBlob(orig, mapa, prog, false, antes && antes.nitidaId, f.caption);
+  }
+  if (url) f.nitidaId = url; else { delete f.nitidaId; f.reveal = false; }
+}
 function _nubeCancelada(msg) { const e = new Error(msg || 'Publicación cancelada. No se cambió nada.'); e.cancelada = true; return e; }
 
 /* ---------- Publicación (solo administrador) ---------- */
@@ -266,11 +279,17 @@ async function nubePublicar(say) {
     const hero = localStorage.getItem('hero_img_v1') || '';
     datos.hero_img_v1 = !hero ? '' : /^https?:\/\//i.test(hero) ? hero : await _nubeSubirImagen(hero, 'hero:' + _nubeHash(hero), mapa, prog, false);
 
+    // Segunda imagen de portada (banda panorámica)
+    const hero2 = localStorage.getItem('hero2_img_v1') || '';
+    datos.hero2_img_v1 = !hero2 ? '' : /^https?:\/\//i.test(hero2) ? hero2 : await _nubeSubirImagen(hero2, 'hero2:' + _nubeHash(hero2), mapa, prog, false);
+
     // Galería destacada
     const dest = loadDestacadas().map(f => ({ ...f }));
     for (const f of dest) {
       const antes = prevDest.find(x => x && x.id === f.id);
-      f.blobId = await _nubeFotoDeBlob(f.blobId, mapa, prog, !!f.privacy, antes && antes.blobId, f.caption);
+      const orig = f.blobId;
+      f.blobId = await _nubeFotoDeBlob(orig, mapa, prog, !!f.privacy, antes && antes.blobId, f.caption);
+      await _nubeAdjuntarNitida(f, orig, mapa, prog, antes);
     }
     datos.destacadas_v1 = JSON.stringify(dest);
 
@@ -280,7 +299,9 @@ async function nubePublicar(say) {
       const pp = prevProy.find(x => x && x.id === p.id), fs = p.fotos || [];
       for (let i = 0; i < fs.length; i++) {
         const antes = pp && pp.fotos && pp.fotos[i];
-        fs[i].blobId = await _nubeFotoDeBlob(fs[i].blobId, mapa, prog, !!fs[i].privacy, antes && antes.blobId, fs[i].caption || p.nombre);
+        const orig = fs[i].blobId;
+        fs[i].blobId = await _nubeFotoDeBlob(orig, mapa, prog, !!fs[i].privacy, antes && antes.blobId, fs[i].caption || p.nombre);
+        await _nubeAdjuntarNitida(fs[i], orig, mapa, prog, antes);
       }
     }
     datos.proyectos_meta_v2 = JSON.stringify(proy);
@@ -1997,7 +2018,18 @@ const $ = id => document.getElementById(id);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = n => '$' + Number(n).toFixed(2);
 const fdate = d => d ? d.split('-').reverse().join('/') : 's/f';
-let equipo = JSON.parse(localStorage.getItem('equipo_v1') || '[]');
+/* ---------- Responsables del equipo (con edición y múltiples cargos) ---------- */
+const EQ_CARGOS = ['Presidencia', 'Tesorería', 'Coordinación general', 'Logística', 'Compras', 'Voluntario/a'];
+// Compatibilidad: los registros antiguos solo tienen "cargo" (texto). Ahora cada persona tiene "cargos" (lista) y "cargo" = unión legible.
+function eqNormalizar(e) {
+  const cargos = Array.isArray(e.cargos) && e.cargos.length
+    ? e.cargos.map(String)
+    : String(e.cargo || '').split(' / ').map(s => s.trim()).filter(Boolean);
+  return { ...e, cargos, cargo: cargos.join(' / ') };
+}
+let equipo = JSON.parse(localStorage.getItem('equipo_v1') || '[]').map(eqNormalizar);
+let eqEditIdx = -1;
+function guardarEquipo() { localStorage.setItem('equipo_v1', JSON.stringify(equipo)); }
 
 function renderEquipo() {
   const opts = ph => `<option value="">${ph}</option>` + equipo.map(e => `<option value="${esc(e.nombre)}">${esc(e.nombre)} — ${esc(e.cargo)}</option>`).join('');
@@ -2005,21 +2037,72 @@ function renderEquipo() {
     const el = $(id); if (!el) return; const v = el.value; el.innerHTML = opts(ph); el.value = v;
   });
   const l = $('listaEquipo'); if (!l) return;
-  l.innerHTML = equipo.length ? equipo.map((e, k) => `<span class="chip-eq"><b>${esc(e.nombre)}</b> · ${esc(e.cargo)} <button data-k="${k}" title="Quitar">×</button></span>`).join('') : '<span style="font-size:.82rem;color:var(--gris)">Aún no hay responsables. Agrega al menos uno para registrar movimientos.</span>';
-  l.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-    if (confirm('¿Quitar a esta persona de la lista? Sus movimientos anteriores se conservan.')) { equipo.splice(+b.dataset.k, 1); localStorage.setItem('equipo_v1', JSON.stringify(equipo)); renderEquipo(); }
+  l.innerHTML = equipo.length ? equipo.map((e, k) => `<span class="chip-eq"><b>${esc(e.nombre)}</b> · ${esc(e.cargo)} <button type="button" class="eq-edit" data-edit="${k}" title="Editar nombre y cargos" aria-label="Editar a ${esc(e.nombre)}">✏️</button><button type="button" data-k="${k}" title="Quitar">×</button></span>`).join('') : '<span style="font-size:.82rem;color:var(--gris)">Aún no hay responsables. Agrega al menos uno para registrar movimientos.</span>';
+  l.querySelectorAll('button[data-k]').forEach(b => b.addEventListener('click', () => {
+    if (confirm('¿Quitar a esta persona de la lista? Sus movimientos anteriores se conservan.')) {
+      equipo.splice(+b.dataset.k, 1); guardarEquipo(); cerrarEditorEquipo(); renderEquipo();
+    }
   }));
+  l.querySelectorAll('button[data-edit]').forEach(b => b.addEventListener('click', () => abrirEditorEquipo(+b.dataset.edit)));
 }
+
+function cerrarEditorEquipo() {
+  eqEditIdx = -1;
+  const p = $('eqEditor'); if (p) p.style.display = 'none';
+}
+function abrirEditorEquipo(k) {
+  const e = equipo[k], p = $('eqEditor'); if (!e || !p) return;
+  eqEditIdx = k;
+  $('eqEdTitulo').textContent = 'Editando a: ' + e.nombre;
+  $('eqEdNombre').value = e.nombre;
+  const todos = EQ_CARGOS.concat(e.cargos.filter(c => !EQ_CARGOS.includes(c)));   // incluye cargos personalizados ya asignados
+  $('eqEdCargos').innerHTML = todos.map(c => `<label class="eq-chk"><input type="checkbox" value="${esc(c)}"${e.cargos.includes(c) ? ' checked' : ''}> ${esc(c)}</label>`).join('');
+  $('eqEdOtro').value = '';
+  p.style.display = 'block';
+  p.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  $('eqEdNombre').focus();
+}
+$('btnEqGuardar')?.addEventListener('click', () => {
+  const e = equipo[eqEditIdx]; if (!e) return;
+  const nombre = $('eqEdNombre').value.trim();
+  if (!nombre) { alert('Escribe el nombre de la persona.'); return; }
+  if (equipo.some((x, i) => i !== eqEditIdx && x.nombre.toLowerCase() === nombre.toLowerCase())) { alert('Ya existe otra persona con ese nombre.'); return; }
+  const cargos = [...document.querySelectorAll('#eqEdCargos input:checked')].map(i => i.value);
+  const otro = $('eqEdOtro').value.trim();
+  if (otro && !cargos.some(c => c.toLowerCase() === otro.toLowerCase())) cargos.push(otro);
+  if (!cargos.length) { alert('Elige al menos un cargo o rol.'); return; }
+  const viejo = e.nombre, cargo = cargos.join(' / ');
+  // Propaga el cambio a los movimientos y cierres ya registrados para que todo siga cuadrando por persona
+  let cambios = false;
+  movimientos.forEach(m => {
+    if (m.responsable === viejo) { m.responsable = nombre; m.responsableCargo = cargo; cambios = true; }
+    if (m.aprobadoPor === viejo) { m.aprobadoPor = nombre; cambios = true; }
+  });
+  try {
+    const cs = JSON.parse(localStorage.getItem('cierres_caja_v1') || '[]'); let ch = false;
+    cs.forEach(c => { if (c.responsable === viejo) { c.responsable = nombre; ch = true; } if (c.testigo === viejo) { c.testigo = nombre; ch = true; } });
+    if (ch) localStorage.setItem('cierres_caja_v1', JSON.stringify(cs));
+  } catch (_) {}
+  equipo[eqEditIdx] = { ...e, nombre, cargos, cargo };
+  guardarEquipo();
+  cerrarEditorEquipo();
+  renderEquipo();
+  if (cambios) guardarMovimientos(); else renderMovimientos();
+  alert('✅ Datos de ' + nombre + ' actualizados.');
+});
+$('btnEqCancelar')?.addEventListener('click', cerrarEditorEquipo);
+
 $('btnAddEquipo')?.addEventListener('click', () => {
   const nombre = $('eqNombre').value.trim();
   if (!nombre) { alert('Escribe el nombre de la persona.'); return; }
   if (equipo.some(e => e.nombre.toLowerCase() === nombre.toLowerCase())) { alert('Esa persona ya está en la lista.'); return; }
-  equipo.push({ nombre, cargo: $('eqCargo').value });
-  localStorage.setItem('equipo_v1', JSON.stringify(equipo));
+  equipo.push(eqNormalizar({ nombre, cargo: $('eqCargo').value }));
+  guardarEquipo();
   $('eqNombre').value = ''; renderEquipo();
 });
 
 function renderMovimientos() {
+  renderSelectorInforme();
   const cont = $('listaMovimientos');
   if (!cont) return;
   const ft = $('filtroTipo')?.value, fr = $('filtroResp')?.value;
@@ -2252,13 +2335,193 @@ $('btnCerrarCaja')?.addEventListener('click', () => {
   localStorage.setItem('cierres_caja_v1', JSON.stringify(cierres));
 });
 
+/* ---------- Terceros (aliados + proveedores/donantes usados antes) ---------- */
+const normTxt = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const escRe = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function aliadosSeguros() { try { return typeof loadAliados === 'function' ? loadAliados() : []; } catch (_) { return []; } }
+/** Dos nombres son el mismo tercero si son iguales o si uno (≥4 letras) aparece como palabra completa dentro del otro: «Javtefa» = «Javtefa Consulting». */
+function mismoTercero(a, b) {
+  const x = normTxt(a), y = normTxt(b); if (!x || !y) return false;
+  if (x === y) return true;
+  const [c, l] = x.length <= y.length ? [x, y] : [y, x];
+  return c.length >= 4 && new RegExp('(^|[^a-z0-9])' + escRe(c) + '([^a-z0-9]|$)').test(l);
+}
+/** Lista única: primero los aliados de la pestaña «Aliados», luego lo ya escrito en movimientos anteriores (con su RUC si existe). */
+function listaTerceros() {
+  const out = [];
+  const add = (nombre, ruc, origen, desc) => {
+    nombre = String(nombre || '').trim(); if (!nombre) return;
+    const ex = out.find(o => mismoTercero(o.nombre, nombre));
+    if (ex) { if (!ex.ruc && ruc) ex.ruc = String(ruc).trim(); return; }
+    out.push({ nombre, ruc: ruc ? String(ruc).trim() : '', origen, desc: desc || '' });
+  };
+  aliadosSeguros().forEach(a => add(a.nombre, a.ruc, 'aliado', a.desc));
+  movimientos.slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '')).forEach(m => add(m.tercero, m.ruc, 'previo'));
+  return out.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+/** Todos los nombres conocidos (sin fusionar) — sirven para ocultarlos dentro de textos libres. */
+function todosNombresTerceros() {
+  const vistos = new Set(), out = [];
+  [...aliadosSeguros().map(a => a.nombre), ...movimientos.map(m => m.tercero)].forEach(n => {
+    n = String(n || '').trim(); const k = normTxt(n);
+    if (n && !vistos.has(k)) { vistos.add(k); out.push(n); }
+  });
+  return out;
+}
+
+/* ---------- Lista flotante (autocompletado) de Proveedor / Donante ---------- */
+(function initAutocompleteTercero() {
+  const inp = $('movTercero'), box = $('movTerceroLista'); if (!inp || !box) return;
+  let items = [], activo = -1;
+  const cerrar = () => { box.style.display = 'none'; activo = -1; };
+  const marcar = () => box.querySelectorAll('.ac-item').forEach((el, i) => { el.classList.toggle('on', i === activo); if (i === activo) el.scrollIntoView({ block: 'nearest' }); });
+  const elegir = it => {
+    if (!it) return;
+    inp.value = it.nombre;
+    const ruc = $('movRuc'); if (ruc && it.ruc) ruc.value = it.ruc;
+    cerrar();
+  };
+  const pintar = () => {
+    const q = normTxt(inp.value);
+    items = listaTerceros().filter(t => !q || normTxt(t.nombre).includes(q)).slice(0, 8);
+    activo = -1;
+    if (!items.length) {
+      if (!q) { cerrar(); return; }
+      box.innerHTML = `<div class="ac-vacio">➕ Se registrará como nuevo proveedor / donante: <b>${esc(inp.value.trim())}</b></div>`;
+      box.style.display = 'block'; return;
+    }
+    box.innerHTML = items.map((t, i) => `<div class="ac-item" role="option" data-i="${i}"><span class="ac-n">${esc(t.nombre)}</span><span class="ac-m">${t.origen === 'aliado' ? '🤝 Aliado' : '🕘 Usado antes'}${t.ruc ? ' · ' + esc(t.ruc) : ''}</span></div>`).join('');
+    box.style.display = 'block';
+  };
+  inp.addEventListener('focus', pintar);
+  inp.addEventListener('input', pintar);
+  inp.addEventListener('keydown', e => {
+    if (box.style.display === 'none') { if (e.key === 'ArrowDown') pintar(); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) { activo = (activo + 1) % items.length; marcar(); } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { activo = (activo - 1 + items.length) % items.length; marcar(); } }
+    else if (e.key === 'Enter' && activo >= 0) { e.preventDefault(); elegir(items[activo]); }
+    else if (e.key === 'Escape') cerrar();
+  });
+  // mousedown (no click) para que el campo no pierda el foco antes de elegir
+  box.addEventListener('mousedown', e => { const el = e.target.closest('.ac-item'); if (!el) return; e.preventDefault(); elegir(items[+el.dataset.i]); });
+  inp.addEventListener('blur', () => {
+    setTimeout(cerrar, 120);
+    // Si escribió el nombre completo de un aliado/proveedor conocido y dejó el RUC vacío, se completa solo
+    const ruc = $('movRuc'), ex = listaTerceros().find(t => normTxt(t.nombre) === normTxt(inp.value));
+    if (ruc && ex?.ruc && !ruc.value.trim()) ruc.value = ex.ruc;
+  });
+})();
+
+/* ---------- Informe: selector de privacidad, vista previa y filas del detalle ---------- */
+function renderSelectorInforme() {
+  try {
+    const sel = $('repPrivacidad'); if (!sel) return;
+    const v = sel.value;
+    sel.innerHTML = '<option value="">Uso interno / Todos los nombres visibles</option>' +
+      listaTerceros().map(t => `<option value="${esc(t.nombre)}">${esc(t.nombre)}${t.origen === 'aliado' ? ' (aliado)' : ''}</option>`).join('');
+    sel.value = [...sel.options].some(o => o.value === v) ? v : '';
+  } catch (_) {}
+}
+function movimientosInforme() {
+  const desde = $('repDesde')?.value, hasta = $('repHasta')?.value;
+  return movimientos.filter(m => (!desde || (m.fecha || '') >= desde) && (!hasta || (m.fecha || '') <= hasta)).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+}
+/** Texto normalizado (sin tildes, minúsculas) conservando el índice original de cada carácter, para poder reemplazar en el texto real. */
+function _normConMapa(t) {
+  t = String(t ?? ''); let n = ''; const mapa = [];
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    for (const ch of c) { n += ch; mapa.push(i); }
+  }
+  return { n, mapa };
+}
+const _STOP_TERCERO = new Set(['los', 'las', 'del', 'por', 'para', 'con', 'sin', 'y', 'e', 'de', 'la', 'el', 'grupo', 'empresa', 'fundacion', 'corporacion', 'compania', 'cia', 'sociedad', 'asociacion', 'asociados', 'consulting', 'consultores', 'servicios', 'ecuador']);
+/** Patrones (sin tildes, espacios flexibles) con los que se detecta un tercero dentro de un texto: nombre completo y, si tiene varias palabras, su primera palabra distintiva (ej. «CJM» de «CJM & Asociados»). */
+function _patronesTercero(nombre, sel) {
+  const base = normTxt(nombre); if (base.length < 3) return [];
+  const out = [base];
+  const toks = base.split(/[^a-z0-9]+/).filter(Boolean), tokSel = new Set(normTxt(sel).split(/[^a-z0-9]+/).filter(Boolean));
+  const primera = toks[0];
+  if (toks.length > 1 && primera && primera.length >= 3 && !_STOP_TERCERO.has(primera) && !tokSel.has(primera)) out.push(primera);
+  return out.map(p => p.split(/\s+/).map(escRe).join('\\s+'));
+}
+/** Reemplaza por `etiqueta` toda mención de los patrones dados, sin importar tildes, mayúsculas ni espacios múltiples. */
+function _ocultarEnTexto(texto, patrones, etiqueta) {
+  texto = String(texto ?? ''); if (!texto || !patrones.length) return texto;
+  const { n, mapa } = _normConMapa(texto), rangos = [];
+  patrones.forEach(p => {
+    const re = new RegExp('(?<![a-z0-9])' + p + '(?![a-z0-9])', 'g'); let m;
+    while ((m = re.exec(n))) { if (!m[0].length) { re.lastIndex++; continue; } rangos.push([mapa[m.index], mapa[m.index + m[0].length - 1] + 1]); }
+  });
+  if (!rangos.length) return texto;
+  rangos.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+  const fus = [];
+  rangos.forEach(r => { const u = fus[fus.length - 1]; if (u && r[0] <= u[1]) u[1] = Math.max(u[1], r[1]); else fus.push([...r]); });
+  let res = '', pos = 0;
+  fus.forEach(([i, f]) => { res += texto.slice(pos, i) + etiqueta; pos = f; });
+  return res + texto.slice(pos);
+}
+/** Devuelve cómo se ve cada movimiento en el informe (vista previa Y PDF usan esta misma regla). Con un donante elegido, los nombres de los demás se reservan; los montos NO se tocan. */
+function privacidadInforme(sel) {
+  sel = String(sel || '').trim();
+  if (!sel) return { activa: false, sel: '', fila: m => ({ descripcion: m.descripcion || '', tercero: m.tercero || '', ruc: m.ruc || '', observaciones: m.observaciones || '', respaldo: m.respaldo || '', factura: m.factura || '' }) };
+  const ocultar = todosNombresTerceros().filter(n => n.length >= 3 && !mismoTercero(n, sel)).sort((a, b) => b.length - a.length)
+    .flatMap(n => _patronesTercero(n, sel));
+  return {
+    activa: true, sel,
+    fila: m => {
+      const etiqueta = m.tipo === 'egreso' ? 'Proveedor reservado' : 'Donante reservado';
+      const limpio = t => _ocultarEnTexto(t, ocultar, etiqueta);
+      const mio = m.tercero && mismoTercero(m.tercero, sel);
+      return {
+        descripcion: limpio(m.descripcion),
+        tercero: !m.tercero ? '' : (mio ? m.tercero : etiqueta),
+        ruc: mio ? (m.ruc || '') : '',
+        observaciones: limpio(m.observaciones),
+        respaldo: limpio(m.respaldo),
+        factura: limpio(m.factura)
+      };
+    }
+  };
+}
+const DETALLE_HEAD = ['Fecha', 'Tipo', 'Categoría', 'Descripción / Proveedor-Donante', 'Respaldo', 'Responsable / Aprobó', 'Pago', 'Monto'];
+function filaDetalle(m, P) {
+  const v = P.fila(m);
+  return [fdate(m.fecha), m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso', m.categoria,
+    v.descripcion + (v.tercero ? '\n' + v.tercero + (v.ruc ? ' (' + v.ruc + ')' : '') : ''),
+    (v.respaldo || '—') + (v.factura ? '\n' + v.factura : ''),
+    (m.responsable || '—') + (m.aprobadoPor ? '\nAprobó: ' + m.aprobadoPor : ''), m.metodo || '—',
+    (m.tipo === 'ingreso' ? '+' : '-') + usd(m.monto)];
+}
+const notaPrivacidad = P => `Informe personalizado para ${P.sel}: los nombres de los demás donantes y proveedores aparecen como «reservado». Todos los montos y totales se mantienen completos.`;
+
+function renderVistaInforme() {
+  const cont = $('repVistaPrevia'); if (!cont) return;
+  const lista = movimientosInforme();
+  cont.style.display = 'block';
+  if (!lista.length) { cont.innerHTML = '<p class="rep-vacio">No hay movimientos en el periodo seleccionado.</p>'; return; }
+  const P = privacidadInforme($('repPrivacidad')?.value || '');
+  const sum = f => lista.filter(f).reduce((t, m) => t + Number(m.monto), 0);
+  const ing = sum(m => m.tipo === 'ingreso'), egr = sum(m => m.tipo === 'egreso'), saldo = ing - egr;
+  const celda = t => esc(t).replace(/\n/g, '<br>');
+  cont.innerHTML = `<h4>Detalle de movimientos <small>(vista previa)</small></h4>
+    ${P.activa ? `<p class="rep-nota-priv">🔒 ${esc(notaPrivacidad(P))}</p>` : ''}
+    <div class="rep-scroll"><table class="rep-tabla"><thead><tr>${DETALLE_HEAD.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${
+      lista.map(m => { const f = filaDetalle(m, P); return '<tr>' + f.map((c, i) => `<td${i === 7 ? ` class="rep-monto ${m.tipo === 'ingreso' ? 'ing' : 'egr'}"` : ''}>${celda(c)}</td>`).join('') + '</tr>'; }).join('')
+    }</tbody></table></div>
+    <p class="rep-tot"><span>Ingresos: <b>${usd(ing)}</b></span><span>Egresos: <b>${usd(egr)}</b></span><span>Saldo: <b>${saldo < 0 ? '-' : ''}${usd(Math.abs(saldo))}</b></span></p>`;
+}
+$('btnVistaInforme')?.addEventListener('click', renderVistaInforme);
+['repPrivacidad', 'repDesde', 'repHasta'].forEach(id => $(id)?.addEventListener('change', () => { if ($('repVistaPrevia')?.style.display === 'block') renderVistaInforme(); }));
+
 /* ---------- Exportación a PDF ---------- */
 $('btnExportarInforme')?.addEventListener('click', () => {
   const J = window.jspdf?.jsPDF;
   if (!J) { alert('No se pudo cargar el generador de PDF. Revisa tu conexión a internet y vuelve a intentarlo.'); return; }
   const desde = $('repDesde').value, hasta = $('repHasta').value;
-  const lista = movimientos.filter(m => (!desde || (m.fecha || '') >= desde) && (!hasta || (m.fecha || '') <= hasta)).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  const lista = movimientosInforme();
   if (!lista.length) { alert('No hay movimientos en el periodo seleccionado.'); return; }
+  const P = privacidadInforme($('repPrivacidad')?.value || '');   // P.activa = informe personalizado (nombres de otros donantes reservados)
   const sum = f => lista.filter(f).reduce((t, m) => t + Number(m.monto), 0);
   const ing = sum(m => m.tipo === 'ingreso'), egr = sum(m => m.tipo === 'egreso'), saldo = ing - egr;
   const doc = new J({ unit: 'pt', format: 'a4' });
@@ -2272,6 +2535,7 @@ $('btnExportarInforme')?.addEventListener('click', () => {
   doc.text('Rescatando una Sonrisa — Hermandad para la Vida', M, 54);
   doc.text('Generado: ' + new Date().toLocaleString('es-EC'), W - M, 34, { align: 'right' });
   doc.text('Periodo: ' + periodo, W - M, 54, { align: 'right' });
+  if (P.activa) { doc.setFontSize(8); doc.text('Versión personalizada para: ' + P.sel, M, 69); doc.setFontSize(10); }
 
   const bw = (W - 2 * M - 24) / 3;
   [['INGRESOS', ing, [27, 154, 170]], ['EGRESOS', egr, [230, 57, 70]], ['SALDO', saldo, [154, 114, 0]]].forEach(([t, v, c], k) => {
@@ -2316,19 +2580,20 @@ $('btnExportarInforme')?.addEventListener('click', () => {
   const alertas = lista.filter(m => m.respaldo === 'Sin respaldo' || (m.tipo === 'egreso' && m.aprobadoPor && m.aprobadoPor === m.responsable));
   if (alertas.length) {
     titulo('Puntos de control a revisar');
-    tabla(['Fecha', 'Concepto', 'Monto', 'Responsable', 'Motivo de alerta'], alertas.map(m => [fdate(m.fecha), m.descripcion, usd(m.monto), m.responsable || '—',
-      [m.respaldo === 'Sin respaldo' ? 'Sin respaldo' + (m.observaciones ? ': ' + m.observaciones : '') : '', m.tipo === 'egreso' && m.aprobadoPor === m.responsable ? 'Mismo responsable y aprobador' : ''].filter(Boolean).join(' / ')]),
+    tabla(['Fecha', 'Concepto', 'Monto', 'Responsable', 'Motivo de alerta'], alertas.map(m => [fdate(m.fecha), P.fila(m).descripcion, usd(m.monto), m.responsable || '—',
+      [m.respaldo === 'Sin respaldo' ? 'Sin respaldo' + (P.fila(m).observaciones ? ': ' + P.fila(m).observaciones : '') : '', m.tipo === 'egreso' && m.aprobadoPor === m.responsable ? 'Mismo responsable y aprobador' : ''].filter(Boolean).join(' / ')]),
       { headStyles: { fillColor: [230, 57, 70], textColor: 255 }, columnStyles: { 2: { halign: 'right' } } });
   }
 
   // Detalle
   titulo('Detalle de movimientos');
-  tabla(['Fecha', 'Tipo', 'Categoría', 'Descripción / Proveedor-Donante', 'Respaldo', 'Responsable / Aprobó', 'Pago', 'Monto'],
-    lista.map(m => [fdate(m.fecha), m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso', m.categoria,
-      m.descripcion + (m.tercero ? '\n' + m.tercero + (m.ruc ? ' (' + m.ruc + ')' : '') : ''),
-      (m.respaldo || '—') + (m.factura ? '\n' + m.factura : ''),
-      (m.responsable || '—') + (m.aprobadoPor ? '\nAprobó: ' + m.aprobadoPor : ''), m.metodo || '—',
-      (m.tipo === 'ingreso' ? '+' : '-') + usd(m.monto)]),
+  if (P.activa) {
+    const nota = doc.splitTextToSize(notaPrivacidad(P), W - 2 * M);
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(110);
+    doc.text(nota, M, y); y += nota.length * 10 + 4;
+  }
+  tabla(DETALLE_HEAD,
+    lista.map(m => filaDetalle(m, P)),
     { styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 3.5, overflow: 'linebreak' }, columnStyles: { 7: { halign: 'right', fontStyle: 'bold' } },
       didParseCell: d => { if (d.section === 'body' && d.column.index === 7) d.cell.styles.textColor = d.cell.raw.startsWith('+') ? [20, 122, 138] : [193, 18, 31]; } });
 
@@ -2356,7 +2621,8 @@ $('btnExportarInforme')?.addEventListener('click', () => {
     doc.text('Rescatando una Sonrisa — Informe económico', M, H - 22);
     doc.text(`Página ${p} de ${n}`, W - M, H - 22, { align: 'right' });
   }
-  doc.save(`informe_economico_${new Date().toISOString().slice(0, 10)}.pdf`);
+  const sufijo = P.activa ? '_' + normTxt(P.sel).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+  doc.save(`informe_economico${sufijo}_${new Date().toISOString().slice(0, 10)}.pdf`);
 });
 
 // Inicializar caja al cargar
@@ -3090,6 +3356,40 @@ function iniciarAmbienteNavideno(motivo) {
   reproducir(false);
 }
 
+/** Muestra una foto protegida en nítido unos segundos y luego la vuelve a proteger (la protección es lo normal). */
+const REVELAR_MS = 6000;
+function revelarFotoNitida(fig) {
+  if (fig._rev || fig._cargandoNitida) return;
+  const img = fig.querySelector('img');
+  const nitida = fig.dataset.nitida || '';
+  const protegida = img ? img.getAttribute('src') : '';
+  const ocultar = () => {
+    clearTimeout(fig._revT);
+    if (img && nitida && protegida) img.setAttribute('src', protegida);
+    fig.classList.remove('revelada');
+    fig.classList.add('mostrar-privacidad');
+    fig._rev = false;
+    fig._ocultar = null;
+  };
+  const mostrar = () => {
+    fig._rev = true;
+    fig._ocultar = ocultar;
+    fig.classList.remove('mostrar-privacidad');
+    fig.classList.add('revelada');
+    clearTimeout(fig._revT);
+    fig._revT = setTimeout(ocultar, REVELAR_MS);
+  };
+  if (img && nitida) {
+    fig._cargandoNitida = true;
+    const pre = new Image();
+    pre.onload = () => { fig._cargandoNitida = false; img.setAttribute('src', nitida); mostrar(); };
+    pre.onerror = () => { fig._cargandoNitida = false; };   // si no carga, la foto sigue protegida
+    pre.src = nitida;
+  } else {
+    mostrar();
+  }
+}
+
 // Música SOLO mientras se ve la sección Galería
 (function observarGaleriaMusica() {
   const sec = document.getElementById('galeria');
@@ -3116,10 +3416,15 @@ function iniciarAmbienteNavideno(motivo) {
     iniciarAmbienteNavideno('foto');
     const fig = e.target.closest('.galeria-item');
     if (!fig) return;
+    // Foto ya revelada: un nuevo toque la vuelve a proteger al instante
+    if (fig.classList.contains('revelada') && typeof fig._ocultar === 'function') { fig._ocultar(); return; }
     const ov = e.target.closest('.privacidad-overlay');
     if (ov && fig.classList.contains('mostrar-privacidad')) {
-      fig.classList.remove('mostrar-privacidad');
-      setTimeout(() => fig.classList.add('mostrar-privacidad'), 4500);
+      // Solo se puede ver nítida si la foto lo permite (autorización marcada por el administrador).
+      // Excepción: el administrador, en su propio equipo, puede previsualizar su original.
+      const adminLocal = fig.dataset.local === '1' && typeof estaDesbloqueado === 'function' && estaDesbloqueado();
+      if (fig.dataset.reveal !== '1' && !adminLocal) return;
+      revelarFotoNitida(fig);
     }
   });
 })();
@@ -3240,6 +3545,49 @@ function renderHeroPublico() {
   }
 }
 
+/* Estado de protección de una foto: difuminada (siempre por defecto) y, solo con autorización, “ver nítida”. */
+function galeriaPrivInfo(f) {
+  const local = !!(f && f.blobId) && !/^https?:\/\//i.test(f.blobId);   // original en este navegador (modo administrador)
+  const priv = !!(f && f.privacy);
+  const nitida = (!local && priv && f.reveal && f.nitidaId) ? String(f.nitidaId) : '';
+  const puede = priv && !!f.reveal && (local || !!nitida);
+  return { local, priv, nitida, puede };
+}
+function galeriaPrivClases(f) {
+  const i = galeriaPrivInfo(f);
+  return (i.priv ? ' mostrar-privacidad' : '') + (i.puede ? ' puede-revelar' : '');
+}
+function galeriaPrivAttrs(f) {
+  const i = galeriaPrivInfo(f);
+  return (i.puede ? ' data-reveal="1"' : '') + (i.nitida ? ' data-nitida="' + i.nitida.replace(/"/g, '&quot;') + '"' : '') + (i.local ? ' data-local="1"' : '');
+}
+function galeriaOverlayHtml(f) {
+  const i = galeriaPrivInfo(f);
+  return '<div class="privacidad-overlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Rostros protegidos</span>' +
+    (i.puede ? '<button type="button" class="btn-ver-nitida" aria-label="Ver esta foto nítida unos segundos">👁 Ver nítida</button>' : '') + '</div>';
+}
+
+/* Segunda imagen de portada: banda panorámica entre la meta de campaña y “Quiénes somos” */
+function loadHero2Img() { return nubeGet('hero2_img_v1') || ''; }
+function saveHero2Img(src) {
+  nubeMarcarCambios();
+  if (src) localStorage.setItem('hero2_img_v1', src);
+  else localStorage.removeItem('hero2_img_v1');
+}
+function renderHero2Publico() {
+  const sec = document.getElementById('hero2');
+  const foto = document.getElementById('hero2Foto');
+  if (!sec || !foto) return;
+  const src = loadHero2Img();
+  if (src) {
+    foto.innerHTML = `<img src="${src}" alt="Imagen destacada de la Navidad solidaria de Rescatando una Sonrisa" loading="lazy">`;
+    sec.hidden = false;
+  } else {
+    foto.innerHTML = '';
+    sec.hidden = true;     // sin imagen no se muestra ninguna banda vacía a los visitantes
+  }
+}
+
 let _galSeq = 0;
 async function renderGaleriaPublica() {
   const _mi = ++_galSeq;
@@ -3255,13 +3603,13 @@ async function renderGaleriaPublica() {
   for (let i = 0; i < dest.length; i++) {
     const f = dest[i];
     const src = await resolveFotoSrc(f.blobId);
-    const priv = f.privacy ? ' mostrar-privacidad' : '';
+    const priv = galeriaPrivClases(f), attrsPriv = galeriaPrivAttrs(f);
     const img = src
       ? `<img src="${src}" alt="${(f.caption||'').replace(/"/g,'&quot;')}">`
       : `<div class="foto-slot" style="position:absolute;inset:0;border-radius:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-2.5L20 17"/></svg><span>Foto</span></div>`;
-    destHtmlParts.push(`<figure class="galeria-item${priv}">
+    destHtmlParts.push(`<figure class="galeria-item${priv}"${attrsPriv}>
       ${img}
-      <div class="privacidad-overlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Rostros protegidos</span></div>
+      ${galeriaOverlayHtml(f)}
       <figcaption>${(f.caption||'').replace(/</g,'&lt;')}</figcaption>
     </figure>`);
   }
@@ -3273,13 +3621,13 @@ async function renderGaleriaPublica() {
     const fotosParts = [];
     for (const f of (p.fotos || [])) {
       const src = await resolveFotoSrc(f.blobId);
-      const priv = f.privacy ? ' mostrar-privacidad' : '';
+      const priv = galeriaPrivClases(f), attrsPriv = galeriaPrivAttrs(f);
       const img = src
         ? `<img src="${src}" alt="${(f.caption||'').replace(/"/g,'&quot;')}">`
         : `<div class="foto-slot" style="position:absolute;inset:0;border-radius:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-2.5L20 17"/></svg><span>Foto</span></div>`;
-      fotosParts.push(`<figure class="galeria-item${priv}">
+      fotosParts.push(`<figure class="galeria-item${priv}"${attrsPriv}>
         ${img}
-        <div class="privacidad-overlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Rostros protegidos</span></div>
+        ${galeriaOverlayHtml(f)}
         <figcaption>${(f.caption||p.nombre||'').replace(/</g,'&lt;')}</figcaption>
       </figure>`);
     }
@@ -3302,7 +3650,7 @@ async function renderGaleriaPublica() {
     ${proyHtml ? `<div style="margin-top:1rem"><h3 style="font-family:Fraunces,serif;font-size:1.35rem;margin:0 0 1.2rem">Visitas y proyectos</h3>${proyHtml}</div>` : ''}`;
 }
 
-let proyPendingFiles = []; // dataURLs temporales antes de crear proyecto
+let proyPendingFiles = []; // [{ src: dataURL, privacy: bool }] temporales antes de crear proyecto
 let _galAdminInited = false;
 
 function readFileAsDataURL(f) {
@@ -3317,9 +3665,26 @@ function readFileAsDataURL(f) {
 function renderProyPreview() {
   const box = document.getElementById('proyPreview');
   if (!box) return;
-  box.innerHTML = proyPendingFiles.map(src =>
-    `<div style="width:56px;aspect-ratio:1;border-radius:8px;overflow:hidden"><img src="${src}" style="width:100%;height:100%;object-fit:cover"></div>`
+  box.innerHTML = proyPendingFiles.map((it, i) => `
+    <div data-pend-card="${i}" style="width:96px">
+      <div style="aspect-ratio:1;border-radius:8px;overflow:hidden;position:relative;background:#eee">
+        <img src="${it.src}" style="width:100%;height:100%;object-fit:cover">
+        <span data-pend-badge style="position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:.62rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;display:${it.privacy ? 'inline-block' : 'none'}">🔒 Difuminada</span>
+      </div>
+      <label style="display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:800;margin-top:.3rem;cursor:pointer">
+        <input type="checkbox" data-pend-priv="${i}" ${it.privacy ? 'checked' : ''}> Difuminar rostros
+      </label>
+    </div>`
   ).join('');
+  box.querySelectorAll('[data-pend-priv]').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const i = +inp.dataset.pendPriv;
+      if (!proyPendingFiles[i]) return;
+      proyPendingFiles[i].privacy = inp.checked;
+      const badge = inp.closest('[data-pend-card]')?.querySelector('[data-pend-badge]');
+      if (badge) badge.style.display = inp.checked ? 'inline-block' : 'none';
+    });
+  });
 }
 
 async function addPendingFiles(fileList) {
@@ -3327,7 +3692,8 @@ async function addPendingFiles(fileList) {
     if (!f.type.startsWith('image/')) continue;
     if (f.size > 6 * 1024 * 1024) { alert(`«${f.name}» supera 6 MB. Comprime un poco e inténtalo de nuevo.`); continue; }
     try {
-      proyPendingFiles.push(await readFileAsDataURL(f));
+      // La protección de rostros es lo normal: cada foto nueva entra difuminada salvo que se desmarque
+      proyPendingFiles.push({ src: await readFileAsDataURL(f), privacy: document.getElementById('proyPrivacy')?.checked !== false });
     } catch (err) {
       console.warn(err);
       alert('No se pudo leer «' + f.name + '»');
@@ -3351,11 +3717,18 @@ async function renderAdminProyectos() {
       const f = p.fotos[i];
       const src = await resolveFotoSrc(f.blobId);
       thumbs.push(`
-        <div style="width:72px;position:relative">
-          <div style="aspect-ratio:1;border-radius:10px;overflow:hidden;background:#eee">
+        <div data-foto-card style="width:108px;position:relative">
+          <div style="aspect-ratio:1;border-radius:10px;overflow:hidden;background:#eee;position:relative">
             ${src ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover">` : '<div style="display:grid;place-items:center;height:100%;font-size:.65rem;color:#999">…</div>'}
+            <span data-foto-badge style="position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:.62rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;display:${f.privacy ? 'inline-block' : 'none'}">🔒 Difuminada</span>
           </div>
           <button type="button" data-del-foto="${p.id}" data-fi="${i}" title="Quitar" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:var(--rojo);color:#fff;font-size:.7rem;cursor:pointer">×</button>
+          <label style="display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:800;margin-top:.3rem;cursor:pointer;line-height:1.15">
+            <input type="checkbox" data-priv-foto="${p.id}" data-fi="${i}" ${f.privacy ? 'checked' : ''}> Difuminar rostros
+          </label>
+          <label data-rev-wrap style="display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:700;margin-top:.2rem;cursor:pointer;line-height:1.15;opacity:${f.privacy ? 1 : .45}">
+            <input type="checkbox" data-rev-foto="${p.id}" data-fi="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Nítida al tocar
+          </label>
         </div>`);
     }
     blocks.push(`
@@ -3370,6 +3743,8 @@ async function renderAdminProyectos() {
             + Fotos
             <input type="file" accept="image/*" multiple data-add-proy="${p.id}" style="display:none">
           </label>
+          <button type="button" class="btn btn-ghost" data-priv-todas="${p.id}" data-val="1" style="padding:.4rem .8rem;font-size:.8rem">🔒 Difuminar todas</button>
+          <button type="button" class="btn btn-ghost" data-priv-todas="${p.id}" data-val="0" style="padding:.4rem .8rem;font-size:.8rem">🔓 Todas nítidas</button>
           <button type="button" class="btn btn-ghost" data-del-proy="${p.id}" style="padding:.4rem .8rem;font-size:.8rem;color:var(--rojo)">Eliminar</button>
         </div>
       </div>
@@ -3403,6 +3778,51 @@ async function renderAdminProyectos() {
       await renderGaleriaPublica();
     });
   });
+  const textoAutorizacion = 'Al activar esto se publicará TAMBIÉN la versión nítida de la foto en la nube: cualquier visitante podrá verla al tocarla (y quien inspeccione la página podría obtener el enlace).\n\nActívalo solo si tienes la autorización del representante legal de los menores que aparecen (LOPDP).\n\n¿Confirmas que cuentas con esa autorización?';
+  lista.querySelectorAll('[data-priv-foto]').forEach(inp => {
+    inp.addEventListener('change', async () => {
+      const data = loadProyectosMeta();
+      const p = data.find(x => x.id === inp.dataset.privFoto);
+      const foto = p && p.fotos[+inp.dataset.fi];
+      if (!foto) return;
+      foto.privacy = inp.checked;
+      if (!inp.checked) foto.reveal = false;
+      saveProyectosMeta(data);
+      const card = inp.closest('[data-foto-card]');
+      const badge = card?.querySelector('[data-foto-badge]');
+      const wrap = card?.querySelector('[data-rev-wrap]');
+      const rev = card?.querySelector('[data-rev-foto]');
+      if (badge) badge.style.display = inp.checked ? 'inline-block' : 'none';
+      if (wrap) wrap.style.opacity = inp.checked ? 1 : .45;
+      if (rev) { rev.disabled = !inp.checked; if (!inp.checked) rev.checked = false; }
+      await renderGaleriaPublica();
+    });
+  });
+  lista.querySelectorAll('[data-rev-foto]').forEach(inp => {
+    inp.addEventListener('change', async () => {
+      if (inp.checked && !confirm(textoAutorizacion)) { inp.checked = false; return; }
+      const data = loadProyectosMeta();
+      const p = data.find(x => x.id === inp.dataset.revFoto);
+      const foto = p && p.fotos[+inp.dataset.fi];
+      if (!foto) return;
+      foto.reveal = inp.checked && !!foto.privacy;
+      saveProyectosMeta(data);
+      await renderGaleriaPublica();
+    });
+  });
+  lista.querySelectorAll('[data-priv-todas]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const val = btn.dataset.val === '1';
+      if (!val && !confirm('Se publicarán TODAS las fotos de este proyecto SIN difuminar rostros.\n\nHazlo solo si cuentas con la autorización del representante legal de los menores que aparecen (LOPDP).\n\n¿Continuar?')) return;
+      const data = loadProyectosMeta();
+      const p = data.find(x => x.id === btn.dataset.privTodas);
+      if (!p) return;
+      (p.fotos || []).forEach(f => { f.privacy = val; if (!val) f.reveal = false; });
+      saveProyectosMeta(data);
+      await renderAdminProyectos();
+      await renderGaleriaPublica();
+    });
+  });
   lista.querySelectorAll('[data-add-proy]').forEach(inp => {
     inp.addEventListener('change', async e => {
       const files = [...(e.target.files || [])];
@@ -3416,7 +3836,7 @@ async function renderAdminProyectos() {
           const src = await readFileAsDataURL(f);
           const blobId = crypto.randomUUID();
           await proyPutBlob(blobId, src);
-          p.fotos.push({ caption: f.name.replace(/\.[^.]+$/, ''), privacy: true, blobId });
+          p.fotos.push({ caption: f.name.replace(/\.[^.]+$/, ''), privacy: true, reveal: false, blobId });
         }
         saveProyectosMeta(data);
         await renderAdminProyectos();
@@ -3448,6 +3868,9 @@ async function renderAdminDestacadas() {
       <input type="text" class="f-in" data-dest-cap="${i}" value="${(f.caption||'').replace(/"/g,'&quot;')}" placeholder="Leyenda" style="margin-bottom:.4rem;font-size:.85rem">
       <label style="font-size:.8rem;font-weight:700;display:flex;align-items:center;gap:.35rem">
         <input type="checkbox" data-dest-priv="${i}" ${f.privacy?'checked':''}> Rostros protegidos
+      </label>
+      <label style="font-size:.75rem;font-weight:700;display:flex;align-items:center;gap:.35rem;margin-top:.25rem;opacity:${f.privacy ? 1 : .45}">
+        <input type="checkbox" data-dest-rev="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Nítida al tocar
       </label>
     </div>`);
   }
@@ -3494,7 +3917,21 @@ async function renderAdminDestacadas() {
   cont.querySelectorAll('[data-dest-priv]').forEach(inp => {
     inp.addEventListener('change', async () => {
       const data = loadDestacadas();
-      data[+inp.dataset.destPriv].privacy = inp.checked;
+      const d = data[+inp.dataset.destPriv];
+      d.privacy = inp.checked;
+      if (!inp.checked) d.reveal = false;
+      saveDestacadas(data);
+      const rev = cont.querySelector(`[data-dest-rev="${inp.dataset.destPriv}"]`);
+      if (rev) { rev.disabled = !inp.checked; if (!inp.checked) rev.checked = false; rev.closest('label').style.opacity = inp.checked ? 1 : .45; }
+      await renderGaleriaPublica();
+    });
+  });
+  cont.querySelectorAll('[data-dest-rev]').forEach(inp => {
+    inp.addEventListener('change', async () => {
+      if (inp.checked && !confirm('Al activar esto se publicará TAMBIÉN la versión nítida de la foto en la nube: cualquier visitante podrá verla al tocarla (y quien inspeccione la página podría obtener el enlace).\n\nActívalo solo si tienes la autorización del representante legal de los menores que aparecen (LOPDP).\n\n¿Confirmas que cuentas con esa autorización?')) { inp.checked = false; return; }
+      const data = loadDestacadas();
+      const d = data[+inp.dataset.destRev];
+      d.reveal = inp.checked && !!d.privacy;
       saveDestacadas(data);
       await renderGaleriaPublica();
     });
@@ -3521,11 +3958,15 @@ function initGaleriaAdminUI() {
     });
   }
 
+  document.getElementById('proyPrivacy')?.addEventListener('change', e => {
+    proyPendingFiles.forEach(it => { it.privacy = e.target.checked; });
+    renderProyPreview();
+  });
+
   document.getElementById('btnCrearProyecto')?.addEventListener('click', async () => {
     const nombre = document.getElementById('proyNombre')?.value.trim() || 'Visita sin nombre';
     const lugar = document.getElementById('proyLugar')?.value.trim() || '';
     const anio = document.getElementById('proyAnio')?.value.trim() || '';
-    const privacy = document.getElementById('proyPrivacy')?.checked !== false;
     if (!proyPendingFiles.length) {
       alert('Agrega al menos una foto (arrastrando o eligiendo archivos).');
       return;
@@ -3536,8 +3977,8 @@ function initGaleriaAdminUI() {
       const fotos = [];
       for (let i = 0; i < proyPendingFiles.length; i++) {
         const blobId = crypto.randomUUID();
-        await proyPutBlob(blobId, proyPendingFiles[i]);
-        fotos.push({ caption: `Foto ${i + 1}`, privacy, blobId });
+        await proyPutBlob(blobId, proyPendingFiles[i].src);
+        fotos.push({ caption: `Foto ${i + 1}`, privacy: !!proyPendingFiles[i].privacy, reveal: false, blobId });
       }
       const data = loadProyectosMeta();
       data.unshift({ id: crypto.randomUUID(), nombre, lugar, anio, fotos });
@@ -3572,6 +4013,7 @@ function initGaleriaAdminUI() {
       await renderAdminProyectos();
       await renderGaleriaPublica();
       renderHeroPublico();
+      renderHero2Publico();
       alert('✅ Cambios aplicados. Revisa la sección Galería en la página.');
       document.getElementById('galeria')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
@@ -3627,6 +4069,55 @@ function initGaleriaAdminUI() {
     saveHeroImg('');
     showHeroPrev();
     renderHeroPublico();
+  });
+
+  // Hero 2 (banda panorámica) — independiente del recuadro del inicio
+  const hero2Drop = document.getElementById('hero2Drop');
+  const hero2File = document.getElementById('hero2File');
+  const hero2Box = document.getElementById('hero2PreviewBox');
+  function showHero2Prev() {
+    const src = loadHero2Img();
+    if (hero2Box) {
+      hero2Box.innerHTML = src
+        ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover">`
+        : '<span style="color:#999;font-size:.8rem">Sin imagen: la banda no se muestra en la página</span>';
+    }
+  }
+  showHero2Prev();
+  async function setHero2File(f) {
+    if (!f.type.startsWith('image/')) { alert('Solo imágenes'); return; }
+    if (f.size > 6 * 1024 * 1024) { alert('Máximo 6 MB para la segunda imagen'); return; }
+    try {
+      const crudo = await readFileAsDataURL(f);
+      saveHero2Img(await nubeReducirDataUrl(crudo, 1800, 0.86));   // se reduce para no llenar el almacenamiento del navegador
+    } catch (err) {
+      console.error(err);
+      alert('No se pudo guardar la imagen (el almacenamiento del navegador está lleno). Prueba con una imagen más liviana.');
+      return;
+    }
+    showHero2Prev();
+    renderHero2Publico();
+    alert('✅ Segunda imagen de portada actualizada. Recuerda pulsar “Publicar cambios ahora” para que la vean los visitantes.');
+  }
+  if (hero2Drop && hero2File) {
+    hero2Drop.addEventListener('click', () => hero2File.click());
+    hero2Drop.addEventListener('dragover', e => { e.preventDefault(); hero2Drop.style.background = 'rgba(255,183,3,.12)'; });
+    hero2Drop.addEventListener('dragleave', () => { hero2Drop.style.background = ''; });
+    hero2Drop.addEventListener('drop', async e => {
+      e.preventDefault(); hero2Drop.style.background = '';
+      const f = e.dataTransfer?.files?.[0];
+      if (f) await setHero2File(f);
+    });
+    hero2File.addEventListener('change', async e => {
+      const f = e.target.files?.[0];
+      if (f) await setHero2File(f);
+      e.target.value = '';
+    });
+  }
+  document.getElementById('btnResetHero2')?.addEventListener('click', () => {
+    saveHero2Img('');
+    showHero2Prev();
+    renderHero2Publico();
   });
 }
 
@@ -3706,6 +4197,7 @@ document.getElementById('btnResetVideos')?.addEventListener('click', () => {
 Promise.resolve()
   .then(() => renderGaleriaPublica())
   .then(() => renderHeroPublico())
+  .then(() => renderHero2Publico())
   .then(() => renderVideosPublicos())
   .catch(err => console.error('Error cargando galería/medios:', err));
 
@@ -3763,6 +4255,7 @@ function renderAliadosPublicos() {
   });
 }
 function renderAliadosAdmin() {
+  renderSelectorInforme();
   const cont = document.getElementById('listaAliadosAdmin');
   if (!cont) return;
   const list = loadAliados();

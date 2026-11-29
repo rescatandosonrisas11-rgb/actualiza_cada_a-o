@@ -118,26 +118,39 @@
      ============================================================ -->
 <section class="sec" id="nosotros">
   <div class="wrap nosotros">
-    <div class="reveal">
-      <span class="kicker">Quiénes somos</span>
-      <h2>Una hermandad que crece para llegar más lejos</h2>
-      <p>Todo empezó con una pregunta sencilla: <strong>¿y si vamos a donde nadie va?</strong> La primera vez éramos cuatro familiares con una funda de caramelos y un par de juguetes usados. Nos fuimos a una parroquia rural, de esas donde el bus no llega. Los niños nos miraron con desconfianza al principio. Al final de la mañana, no querían que nos fuéramos. Eso fue hace más de diez años, y no hemos fallado ni un diciembre.</p>
-      <p>Luego se sumaron los amigos. Después, gente que ni conocíamos pero que querían ayudar. Desde 2023, algunas empresas y personas de afuera se han sumado como auspiciantes. <strong>No somos una fundación grande ni tenemos oficinas.</strong> Somos un grupo de personas que nos organizamos por WhatsApp, juntamos lo que podemos y salimos a la carretera.</p>
-      <p>Detrás de ese día hay mucho más de lo que se ve. Hay un grupo de apoyo operativo que se sacrifica, que se esfuerza y pone el alma para que cada niño viva el mejor día posible. Llegamos, armamos la música, pintamos caritas, jugamos un partido, repartimos caramelos y terminamos con un juguete para cada niño. Lo hacemos de corazón, sin esperar nada a cambio, porque ese día lo dedicamos con amor y vocación. Quizá para otros pase desapercibido, pero para ellos es <strong>el día en que alguien se acordó de que existían</strong>.</p>
-      <ul class="valores"><li>Cercanía</li><li>Constancia</li><li>Transparencia</li><li>Alegría</li><li>Trabajo en equipo</li></ul>
-    </div>
-    <div class="reveal">
-      <div class="cita">
+
+    <!-- Fila superior: cita + datos rápidos -->
+    <div class="nosotros-top">
+      <div class="cita reveal">
         <p>Vamos a los sitios más lejanos, donde casi nadie llega, a buscar a los niños y darles una sorpresa.</p>
         <footer>Nuestro compromiso de cada diciembre</footer>
       </div>
-      <div class="mini-grid">
+      <div class="mini-grid reveal">
         <div class="mini"><b>100%</b><span>Voluntariado</span></div>
         <div class="mini"><b>Diciembre</b><span>Cada año</span></div>
         <div class="mini"><b>Urbano</b><span>y rural</span></div>
         <div class="mini"><b>Sin fines</b><span>de lucro</span></div>
       </div>
     </div>
+
+    <!-- Fila inferior: texto + SEGUNDO HERO (la imagen se sube desde Admin → Galería; sin imagen, el texto ocupa el centro) -->
+    <div class="nosotros-fila">
+      <div class="reveal nosotros-texto">
+        <span class="kicker">Quiénes somos</span>
+      <h2>Una hermandad que crece para llegar más lejos</h2>
+      <p>Todo empezó con una pregunta sencilla: <strong>¿y si vamos a donde nadie va?</strong> La primera vez éramos cuatro familiares con una funda de caramelos y un par de juguetes usados. Nos fuimos a una parroquia rural, de esas donde el bus no llega. Los niños nos miraron con desconfianza al principio. Al final de la mañana, no querían que nos fuéramos. Eso fue hace más de diez años, y no hemos fallado ni un diciembre.</p>
+      <p>Luego se sumaron los amigos. Después, gente que ni conocíamos pero que querían ayudar. Desde 2023, algunas empresas y personas de afuera se han sumado como auspiciantes. <strong>No somos una fundación grande ni tenemos oficinas.</strong> Somos un grupo de personas que nos organizamos por WhatsApp, juntamos lo que podemos y salimos a la carretera.</p>
+      <p>Detrás de ese día hay mucho más de lo que se ve. Hay un grupo de apoyo operativo que se sacrifica, que se esfuerza y pone el alma para que cada niño viva el mejor día posible. Llegamos, armamos la música, pintamos caritas, jugamos un partido, repartimos caramelos y terminamos con un juguete para cada niño. Lo hacemos de corazón, sin esperar nada a cambio, porque ese día lo dedicamos con amor y vocación. Quizá para otros pase desapercibido, pero para ellos es <strong>el día en que alguien se acordó de que existían</strong>.</p>
+      <ul class="valores"><li>Cercanía</li><li>Constancia</li><li>Transparencia</li><li>Alegría</li><li>Trabajo en equipo</li></ul>
+      </div>
+      <div class="reveal nosotros-hero" id="hero2" aria-label="Imagen destacada de la campaña" hidden>
+        <figure class="hero2-marco">
+          <div class="hero2-foto" id="hero2Foto"></div>
+          <figcaption class="hero2-chip"><span class="emoji">⭐</span><div><b>Hermandad para la Vida</b><span>Navidad 2026</span></div></figcaption>
+        </figure>
+      </div>
+    </div>
+
   </div>
 </section>
 
@@ -530,6 +543,21 @@
                 <div><button class="btn btn-verde" type="button" id="btnAddEquipo" style="width:100%">Agregar</button></div>
               </div>
               <div id="listaEquipo" style="margin-top:.8rem"></div>
+              <!-- Editor de responsable (se abre con el lápiz ✏️) -->
+              <div id="eqEditor" class="eq-editor" style="display:none">
+                <h4 id="eqEdTitulo" style="margin:0 0 .6rem;font-size:.95rem">Editando responsable</h4>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.7rem;align-items:end">
+                  <div><label class="f-lb" for="eqEdNombre">Nombre completo</label><input type="text" id="eqEdNombre" class="f-in" autocomplete="off"></div>
+                  <div><label class="f-lb" for="eqEdOtro">Otro cargo (opcional)</label><input type="text" id="eqEdOtro" class="f-in" placeholder="Ej: Secretaría" autocomplete="off"></div>
+                </div>
+                <label class="f-lb" style="margin-top:.7rem">Cargos / responsabilidades (puedes marcar varios)</label>
+                <div id="eqEdCargos" class="eq-chks"></div>
+                <div style="display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.8rem">
+                  <button class="btn btn-verde" type="button" id="btnEqGuardar">💾 Guardar cambios</button>
+                  <button class="btn btn-ghost" type="button" id="btnEqCancelar">Cancelar</button>
+                </div>
+                <p style="font-size:.75rem;color:var(--gris);margin:.6rem 0 0">Si cambias el nombre o los cargos, también se actualizan los movimientos y cierres de caja ya registrados a su nombre.</p>
+              </div>
             </div>
 
             <!-- Formulario de movimiento -->
@@ -548,7 +576,7 @@
                 <div><label class="f-lb">Respaldo</label><select id="movRespaldo" class="f-in"><option>Factura / RIDE</option><option>Recibo o comprobante</option><option>Sin respaldo</option></select></div>
               </div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.9rem;margin-top:.9rem">
-                <div><label class="f-lb">Proveedor / Donante</label><input type="text" id="movTercero" class="f-in" placeholder="Nombre o razón social"></div>
+                <div class="ac-wrap"><label class="f-lb">Proveedor / Donante</label><input type="text" id="movTercero" class="f-in" placeholder="Nombre o razón social" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="movTerceroLista"><div id="movTerceroLista" class="ac-lista" role="listbox" style="display:none"></div></div>
                 <div><label class="f-lb">RUC / Cédula (opcional)</label><input type="text" id="movRuc" class="f-in" placeholder="1790000000001"></div>
               </div>
               <div style="margin-top:.9rem">
@@ -603,10 +631,19 @@
                 <div><label class="f-lb">Informe desde</label><input type="date" id="repDesde" class="f-in"></div>
                 <div><label class="f-lb">Informe hasta</label><input type="date" id="repHasta" class="f-in"></div>
               </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:.9rem;margin-top:.9rem">
+                <div>
+                  <label class="f-lb" for="repPrivacidad">Generar informe personalizado para:</label>
+                  <select id="repPrivacidad" class="f-in"><option value="">Uso interno / Todos los nombres visibles</option></select>
+                  <p style="font-size:.75rem;color:var(--gris);margin:.35rem 0 0">Al elegir un donante, solo su nombre y detalle se ven completos; los demás donantes y proveedores salen como «reservado». Los montos no cambian.</p>
+                </div>
+              </div>
               <div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.7rem">
+                <button class="btn btn-ghost" type="button" id="btnVistaInforme">👁️ Vista previa</button>
                 <button class="btn btn-primary" type="button" id="btnExportarInforme">⬇️ Exportar informe (PDF)</button>
                 <button class="btn btn-ghost" type="button" id="btnCerrarCaja">🔒 Registrar cierre de caja</button>
               </div>
+              <div id="repVistaPrevia" class="rep-prev" style="display:none"></div>
               <div id="cierreResultado" style="margin-top:1rem;font-size:.9rem;display:none"></div>
             </div>
 
@@ -619,7 +656,7 @@
         <div class="solicitud-box">
           <div class="solicitud-header" style="background:linear-gradient(135deg,#c45c26,#8b3a12)">
             <h3>Galería por proyectos / visitas</h3>
-            <p>Organiza fotos por visita o sector. Carga una o muchas a la vez. La protección de rostros se mantiene.</p>
+            <p>Organiza fotos por visita o sector. Carga una o muchas a la vez. Elige foto por foto cuáles llevan rostros difuminados y cuáles se muestran nítidas.</p>
           </div>
           <div class="solicitud-body">
             <div style="background:#fff;border-radius:16px;padding:1.2rem;margin-bottom:1.4rem;border:1px solid rgba(45,42,38,.08)">
@@ -641,7 +678,7 @@
               </div>
               <div id="proyPreview" style="display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.8rem"></div>
               <label style="display:flex;align-items:center;gap:.4rem;font-size:.85rem;font-weight:700;margin-bottom:.8rem">
-                <input type="checkbox" id="proyPrivacy" checked> Aplicar protección de rostros a todas
+                <input type="checkbox" id="proyPrivacy" checked> Difuminar rostros en todas las fotos nuevas (después puedes ajustar foto por foto)
               </label>
               <button class="btn btn-primary" type="button" id="btnCrearProyecto">Crear proyecto con estas fotos</button>
             </div>
@@ -663,6 +700,18 @@
               <input type="file" id="heroFile" accept="image/*" style="display:none">
             </div>
             <button class="btn btn-ghost" type="button" id="btnResetHero" style="margin-top:.6rem">Quitar imagen del hero</button>
+            <hr style="margin:1.8rem 0;border:none;border-top:1px solid rgba(45,42,38,.1)">
+            <h4 style="margin:0 0 .6rem;font-size:1.05rem">🎄 Segunda imagen de portada (banda panorámica)</h4>
+            <p style="font-size:.85rem;color:var(--gris);margin-bottom:.7rem">Es una banda ancha con marco navideño que aparece debajo de la meta de la campaña, antes de “Quiénes somos”. Es independiente de la imagen del recuadro del inicio. Si no subes imagen, la banda no se muestra. Mejor una foto horizontal (proporción 21:9).</p>
+            <div id="hero2Drop" style="border:2px dashed rgba(255,183,3,.5);border-radius:14px;padding:1rem;text-align:center;cursor:pointer;max-width:560px">
+              <div id="hero2PreviewBox" style="aspect-ratio:21/9;border-radius:12px;overflow:hidden;background:#f5f0e8;margin-bottom:.6rem;display:grid;place-items:center">
+                <span style="color:#999;font-size:.8rem">Sin imagen: la banda no se muestra en la página</span>
+              </div>
+              <div style="font-weight:800;font-size:.85rem">Arrastra o elige la imagen de la banda</div>
+              <input type="file" id="hero2File" accept="image/*" style="display:none">
+            </div>
+            <button class="btn btn-ghost" type="button" id="btnResetHero2" style="margin-top:.6rem">Quitar segunda imagen</button>
+            <p style="font-size:.82rem;color:var(--gris);margin-top:.7rem">Después de subir, cambiar o quitar una imagen, pulsa “Publicar cambios ahora” (tarjeta ☁️) para que la vean los visitantes.</p>
           </div>
         </div>
       </div>
