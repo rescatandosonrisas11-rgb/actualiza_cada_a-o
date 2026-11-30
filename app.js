@@ -88,15 +88,23 @@ const CORREO_ORG = "rescatandosonrisas11@gmail.com";
    Lo que subes en el panel lo ven TODOS los visitantes, pero solo cuando TÚ pulsas “Publicar”.
    Publicar nunca borra nada sin avisarte, y siempre queda una copia anterior para deshacer.
    ============================================================ */
-const NUBE_URL = "https://script.google.com/macros/s/AKfycbyggVzSx8jcpyYJcrJfa2YC0UazvHE6aFh4pe2M033JH7sdbvGKmwFj_HWdFilzpfsxe/exec";   // ← URL de tu Apps Script (termina en /exec). Ver tarjeta ☁️ del panel.
+const NUBE_URL = "https://script.google.com/macros/s/AKfycbyggVzSx8jcpYJcrJfa2YC0UazvHe6aFh4pe2MO33JH7sdbvGKmwFj_HWdFiIzpfsxe/exec";   // ← URL de tu Apps Script (termina en /exec). Ver tarjeta ☁️ del panel.
 const NUBE_CLAVES = ['hero_img_v1', 'hero2_img_v1', 'destacadas_v1', 'proyectos_meta_v2', 'videos_v1', 'audios_url_v1', 'aliados_publicos_v1', 'meta_campana_2026'];
 const NUBE = { datos: null, actualizado: null, estado: 'sin-url', error: '', cargando: null, promptHecho: false };
 const NUBE_MAX_AUDIO = 9 * 1024 * 1024;
 const _NUBE_ROT = { hero: 'Imagen de portada', fotos: 'Fotos', videos: 'Videos', aliados: 'Aliados', audios: 'Canciones' };
 
+/* La URL fija del código manda siempre: si localStorage guardó una URL vieja o distinta, se sobrescribe con NUBE_URL. */
+(function nubeSincronizarUrl() {
+  try {
+    const fija = String(NUBE_URL || '').trim();
+    if (fija && localStorage.getItem('nube_url_v1') !== fija) localStorage.setItem('nube_url_v1', fija);
+  } catch (e) { /* sin localStorage: se usa NUBE_URL directamente */ }
+})();
 function nubeUrl() {
-  if (NUBE_URL) return NUBE_URL;
-  try { return localStorage.getItem('nube_url_v1') || ''; } catch (e) { return ''; }
+  const fija = String(NUBE_URL || '').trim();
+  if (fija) return fija;
+  try { return (localStorage.getItem('nube_url_v1') || '').trim(); } catch (e) { return ''; }
 }
 
 /* ---------- Transporte CORS-seguro hacia Apps Script ----------
@@ -206,12 +214,15 @@ function nubeUrlAudio(id) { return 'https://drive.google.com/uc?export=download&
 
 async function _nubePost(obj, _reintento) {
   // El panel se abre con la validación local; el servidor (Apps Script) pide además su propio permiso para publicar/leer estadísticas.
-  const token = await nubeAsegurarToken();
-  if (!token) throw new Error('El panel está abierto, pero el servidor (Apps Script) no entregó el permiso para esta acción. Cierra sesión, vuelve a entrar y repite la acción. Si sigue igual, revisa que la propiedad CLAVE_ADMIN de tu Apps Script coincida con la clave del panel.');
+  const token = await nubeAsegurarToken();   // reintenta solo (hasta 3 veces) antes de rendirse
+  if (!token) {
+    const motivo = _tokenUltimoError ? '\nMotivo: ' + _tokenUltimoError : '';
+    throw new Error('El panel está abierto, pero el servidor (Apps Script) no entregó el permiso para esta acción. Cierra sesión, vuelve a entrar y repite la acción. Si sigue igual, revisa que la propiedad CLAVE_ADMIN de tu Apps Script coincida con la clave del panel.' + motivo);
+  }
   const j = await _nubeEnviar({ token, ...obj });
   if (j && j.codigo === 'SESION') {
     _borrarTokenServidor();
-    if (!_reintento && _claveMem) return _nubePost(obj, true);   // renueva el permiso en silencio y repite una sola vez
+    if (!_reintento && _claveActual()) return _nubePost(obj, true);   // renueva el permiso en silencio y repite una sola vez
     throw new Error('El permiso del servidor venció. Cierra sesión, vuelve a entrar y repite la acción.');
   }
   if (!j || !j.ok) throw new Error((j && j.error) || 'Respuesta inválida del servidor');
@@ -439,6 +450,7 @@ function nubeInitPanel() {
     const v = (inp.value || '').trim();
     if (v && !/^https:\/\/script\.google\.com\/.+\/exec/.test(v)) { alert('La URL debe empezar por https://script.google.com/ y terminar en /exec.\nCópiala de “Implementar → Aplicación web”.'); return; }
     try { localStorage.setItem('nube_url_v1', v); } catch (e) {}
+    if (NUBE_URL && v !== NUBE_URL) { alert('Este sitio usa la URL fija definida en el código (NUBE_URL). Esa es la que se usará.'); if (inp) inp.value = NUBE_URL; try { localStorage.setItem('nube_url_v1', NUBE_URL); } catch (e) {} }
     nubeActualizarPanel(); nubeCargar();
   });
   $('nubePublicarBtn')?.addEventListener('click', async (ev) => {
@@ -539,8 +551,20 @@ const LOGIN_MAX_INTENTOS = 3;                                // 3 fallos seguido
 const LOGIN_BLOQUEO_MS = 2 * 60 * 1000;                      // …bloquean el formulario 2 minutos
 const LOGIN_ESTADO_KEY = 'admin_login_estado_v1';
 let _adminTimer = null;
-let _claveMem = '';          // solo en memoria (nunca se guarda): permite renovar el permiso del servidor mientras la pestaña siga abierta
+const ADMIN_CLAVE_TMP_KEY = 'admin_clave_tmp_v1';           // clave validada, SOLO en sessionStorage (se borra al cerrar sesión, al vencer o al cerrar la pestaña)
+let _claveMem = '';          // copia en memoria de la clave; respaldo en sessionStorage para sobrevivir a una recarga de la página
 let _tokenPend = null;
+let _tokenUltimoError = '';  // último motivo por el que el servidor no entregó el token (para mostrarlo en el aviso)
+
+function _claveGuardar(c) {
+  _claveMem = c || '';
+  try { if (c) sessionStorage.setItem(ADMIN_CLAVE_TMP_KEY, c); else sessionStorage.removeItem(ADMIN_CLAVE_TMP_KEY); } catch (e) {}
+}
+function _claveActual() {
+  if (_claveMem) return _claveMem;
+  try { _claveMem = sessionStorage.getItem(ADMIN_CLAVE_TMP_KEY) || ''; } catch (e) {}
+  return _claveMem;
+}
 let _loginEstadoMem = { fallos: 0, hasta: 0 };
 
 /** SHA-256 en hexadecimal con Web Crypto. */
@@ -597,33 +621,50 @@ function adminToken() {
   return '';
 }
 function _borrarTokenServidor() { try { sessionStorage.removeItem(ADMIN_TOKEN_KEY); sessionStorage.removeItem(ADMIN_EXP_KEY); } catch (e) {} }
-function _borrarSesionLocal() { try { sessionStorage.removeItem(ADMIN_SESION_KEY); sessionStorage.removeItem('admin_unlocked'); } catch (e) {} _borrarTokenServidor(); }
+function _borrarSesionLocal() { try { sessionStorage.removeItem(ADMIN_SESION_KEY); sessionStorage.removeItem('admin_unlocked'); } catch (e) {} _borrarTokenServidor(); _claveGuardar(''); }
 
-/** Pide al servidor su permiso en SEGUNDO PLANO. Nunca bloquea ni cancela el acceso local. */
+/** Pide al servidor su permiso en SEGUNDO PLANO. Nunca bloquea ni cancela el acceso local.
+ *  Reintenta (hasta 3 veces) ante fallos de red/timeout. Si el servidor responde con rechazo (clave incorrecta,
+ *  bloqueo…) NO reintenta, para no gastar los intentos del servidor; guarda el motivo en _tokenUltimoError. */
 function nubeObtenerToken(clave) {
   const url = nubeUrl();
-  if (!url || !clave) return Promise.resolve(false);
+  if (!url || !clave) { _tokenUltimoError = !url ? 'Falta la URL de la nube.' : 'No hay clave disponible en esta sesión.'; return Promise.resolve(false); }
   if (_tokenPend) return _tokenPend;
-  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
   _tokenPend = (async () => {
-    try {
-      const j = await _nubeEnviar({ accion: 'verificarClave', clave }, ctl.signal);
-      if (j && j.ok && j.token) {
-        const vig = Number(j.vigenciaMs) > 0 ? Number(j.vigenciaMs) : 2 * 60 * 60 * 1000;
-        sessionStorage.setItem(ADMIN_TOKEN_KEY, j.token);
-        sessionStorage.setItem(ADMIN_EXP_KEY, String(Date.now() + vig - 30000));   // margen de 30 s
-        return true;
-      }
-    } catch (e) { /* sin red o servidor caído: el panel local sigue funcionando */ }
+    const MAX = 3;
+    for (let n = 1; n <= MAX; n++) {
+      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
+      try {
+        const j = await _nubeEnviar({ accion: 'verificarClave', clave }, ctl.signal);
+        if (j && j.ok && j.token) {
+          const vig = Number(j.vigenciaMs) > 0 ? Number(j.vigenciaMs) : 2 * 60 * 60 * 1000;
+          try {
+            sessionStorage.setItem(ADMIN_TOKEN_KEY, j.token);
+            sessionStorage.setItem(ADMIN_EXP_KEY, String(Date.now() + vig - 30000));   // margen de 30 s
+          } catch (e) { /* sessionStorage lleno o bloqueado */ }
+          _tokenUltimoError = '';
+          return true;
+        }
+        // El servidor respondió, pero rechazó: respuesta definitiva, no se reintenta.
+        _tokenUltimoError = (j && j.error) ? String(j.error) : 'El servidor respondió sin token.';
+        if (j && j.bloqueado) _tokenUltimoError += ' (espera ' + (Number(j.restanteSeg) > 0 ? Math.ceil(j.restanteSeg / 60) + ' min' : 'unos minutos') + ')';
+        return false;
+      } catch (e) {
+        _tokenUltimoError = (e && e.name === 'AbortError') ? 'El servidor tardó demasiado en responder.' : 'No se pudo contactar al servidor (' + ((e && e.message) || e) + ').';
+        if (n < MAX) await new Promise(r => setTimeout(r, 800 * n));   // pausa breve y se reintenta
+      } finally { clearTimeout(to); }
+    }
     return false;
-  })().finally(() => { clearTimeout(to); _tokenPend = null; });
+  })().finally(() => { _tokenPend = null; });
   return _tokenPend;
 }
+/** Devuelve un token vigente. Si no hay, lo pide de nuevo al servidor con la clave guardada en la sesión. */
 async function nubeAsegurarToken() {
   if (!estaDesbloqueado()) return '';
-  const t = adminToken();
+  let t = adminToken();
   if (t) return t;
-  if (_claveMem) await nubeObtenerToken(_claveMem);
+  const clave = _claveActual();
+  if (clave) await nubeObtenerToken(clave);
   return adminToken();
 }
 
@@ -640,7 +681,7 @@ function cerrarSesionAdmin(aviso, avisarServidor) {
     try { fetch(url, { method: 'POST', mode: 'no-cors', redirect: 'follow', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion: 'cerrarSesion', token: tok }) }).catch(() => {}); } catch (e) {}
   }
   _borrarSesionLocal();
-  _claveMem = '';
+  _claveGuardar('');
   clearTimeout(_adminTimer);
   const sec = document.getElementById('admin'); if (sec) sec.style.display = 'none';
   document.getElementById('generadorContenido')?.classList.remove('desbloqueado');
@@ -738,7 +779,7 @@ async function validarClave() {
       error.style.display = 'none';
       cerrarModalClave();
       desbloquearGenerador();
-      _claveMem = clave;
+      _claveGuardar(clave);                    // sessionStorage (temporal): permite reintentar el token si falla el primer intento
       nubeObtenerToken(clave);                 // en segundo plano: permiso del servidor para publicar / estadísticas
     } else {
       const e = loginEstado();

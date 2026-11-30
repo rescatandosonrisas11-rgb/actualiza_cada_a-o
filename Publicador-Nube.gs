@@ -68,13 +68,13 @@ const KPI_COLS = KPI_ENCABEZADOS.length;          // 15
 function doGet(e) {
   try {
     const q = (e && e.parameter) || {};
-    const a = q.accion;
+    const a = String(q.accion || '').trim();
     if (a === 'verificarClave') return respuesta_(verificarClave(q.clave));
     if (a === 'estadisticas') {
       if (!sesionValida_(q.token)) {
         return respuesta_({ ok: false, codigo: 'SESION', error: 'Sesión no válida o vencida. Vuelve a entrar al panel.' });
       }
-      return respuesta_(estadisticas_());
+      return respuesta_(estadisticasSeguras_());
     }
     const cache = CacheService.getScriptCache();
     const hit = cache.get('contenido');
@@ -107,7 +107,7 @@ function doPost(e) {
   try {
     const p = cuerpoPost_(e);
     if (!p) return respuesta_({ ok: false, error: 'Solicitud vacía o con formato no válido' });
-    const a = p.accion;
+    const a = String(p.accion || '').trim();
     if (a === 'kpi') return respuesta_(registrarVisita_(p));
     if (a === 'verificarClave') return respuesta_(verificarClave(p.clave));
 
@@ -120,7 +120,7 @@ function doPost(e) {
     if (a === 'guardar') return respuesta_(guardarContenido_(p));
     if (a === 'restaurar') return respuesta_(restaurarAnterior_());
     if (a === 'limpiar') return respuesta_(limpiarArchivos_());
-    if (a === 'estadisticas') return respuesta_(estadisticas_());
+    if (a === 'estadisticas') return respuesta_(estadisticasSeguras_());
     return respuesta_({ ok: false, error: 'Acción desconocida' });
   } catch (err) {
     Logger.log('doPost: ' + err);
@@ -128,6 +128,16 @@ function doPost(e) {
   }
 }
 
+/** Estadísticas que SIEMPRE devuelven un objeto (nunca una página de error HTML de Google). */
+function estadisticasSeguras_() {
+  try { return estadisticas_(); }
+  catch (err) {
+    Logger.log('estadisticas: ' + err);
+    return { ok: false, error: 'No se pudo leer la hoja de KPI. Ejecuta la función "autorizar" en el editor de Apps Script y publica una nueva versión.' };
+  }
+}
+
+/** Respuesta JSON pura (sin HTML). */
 function respuesta_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
