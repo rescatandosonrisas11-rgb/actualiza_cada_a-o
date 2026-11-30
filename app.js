@@ -233,48 +233,43 @@ function _nubeLeerDataUrl(blob) {
 }
 
 /**
- * Reduce la foto (JPEG) para que cargue rápido. Con difuminar=true la imagen se DESENFOCA DE VERDAD
- * (se baja a muy poca resolución y se vuelve a subir con suavizado): el archivo que se publica ya no
- * contiene rostros reconocibles, no depende de un efecto visual que se pueda quitar desde el navegador.
+ * Reduce la foto a JPEG NÍTIDO: ancho máximo 1200 px y calidad 0.85. Nunca difumina ni pixela:
+ * el desenfoque de “Rostros protegidos” es solo un efecto CSS que se quita al tocar la tarjeta.
  */
-function _nubeComprimir(dataUrl, max, calidad, difuminar) {
+const FOTO_MAX_ANCHO = 1200, FOTO_CALIDAD = 0.85;
+function _nubeComprimir(dataUrl, maxAncho, calidad) {
   return new Promise((ok, ko) => {
     const im = new Image();
     im.onload = () => {
-      const k = Math.min(1, max / Math.max(im.width, im.height));
+      const k = Math.min(1, (maxAncho || FOTO_MAX_ANCHO) / im.width);
       const w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k));
       const c = document.createElement('canvas'); c.width = w; c.height = h;
-      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0, w, h);
-      if (difuminar) {
-        const objetivo = 28;                                   // px del lado largo: no se distingue ningún rostro
-        let cur = c, cw = w, ch = h;
-        while (Math.max(cw, ch) > objetivo * 2) {              // reducción por mitades (suave, sin dientes)
-          const nw = Math.max(1, Math.round(cw / 2)), nh = Math.max(1, Math.round(ch / 2));
-          const t = document.createElement('canvas'); t.width = nw; t.height = nh;
-          const tx = t.getContext('2d'); tx.imageSmoothingEnabled = true; tx.drawImage(cur, 0, 0, nw, nh);
-          cur = t; cw = nw; ch = nh;
-        }
-        x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
-        x.clearRect(0, 0, w, h); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
-        x.drawImage(cur, 0, 0, cw, ch, 0, 0, w, h);
-      }
-      ok(c.toDataURL('image/jpeg', calidad));
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, w, h);
+      x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+      x.drawImage(im, 0, 0, w, h);
+      ok(c.toDataURL('image/jpeg', calidad || FOTO_CALIDAD));
     };
     im.onerror = () => ko(new Error('No se pudo leer una de las imágenes'));
     im.src = dataUrl;
   });
 }
 /** Para guardar la portada en el navegador sin llenar el almacenamiento. */
-async function nubeReducirDataUrl(dataUrl, max, calidad) { return _nubeComprimir(dataUrl, max || 1600, calidad || 0.86, false); }
+async function nubeReducirDataUrl(dataUrl, max, calidad) { return _nubeComprimir(dataUrl, max || 1600, calidad || 0.86); }
+/** Foto subida por el administrador (Destacadas / Proyectos): se guarda nítida a 1200 px, calidad 0.85. */
+async function fotoNitidaDeArchivo(file) {
+  const crudo = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsDataURL(file); });
+  return _nubeComprimir(crudo, FOTO_MAX_ANCHO, FOTO_CALIDAD);
+}
 
-async function _nubeSubirImagen(dataUrl, clave, mapa, prog, difuminar) {
+async function _nubeSubirImagen(dataUrl, clave, mapa, prog, maxAncho, calidad) {
   if (mapa[clave]) return mapa[clave];
   prog.n++; prog.say(`Subiendo foto ${prog.n}…`);
-  const jpg = await _nubeComprimir(dataUrl, difuminar ? 900 : 1400, 0.82, difuminar);
+  const jpg = await _nubeComprimir(dataUrl, maxAncho || FOTO_MAX_ANCHO, calidad || FOTO_CALIDAD);
   const r = await _nubePost({ accion: 'subir', nombre: 'foto-' + Date.now() + '.jpg', mime: 'image/jpeg', b64: jpg.split(',')[1] });
   return (mapa[clave] = nubeUrlFoto(r.id));
 }
-async function _nubeFotoDeBlob(blobId, mapa, prog, difuminar, respaldoUrl, etiqueta) {
+async function _nubeFotoDeBlob(blobId, mapa, prog, respaldoUrl, etiqueta) {
   if (!blobId) return '';
   if (/^https?:\/\//i.test(blobId)) return blobId;
   let data = '';
@@ -284,38 +279,28 @@ async function _nubeFotoDeBlob(blobId, mapa, prog, difuminar, respaldoUrl, etiqu
     prog.faltan.push(etiqueta || blobId); return '';
   }
   if (typeof data !== 'string') data = await _nubeLeerDataUrl(data);
-  // La clave incluye el CONTENIDO: si reemplazas una foto, se vuelve a subir; si cambias “rostros protegidos”, también.
-  return _nubeSubirImagen(data, 'img:' + blobId + ':' + _nubeHash(data) + (difuminar ? ':b' : ':n'), mapa, prog, difuminar);
+  // La clave incluye el CONTENIDO (':s' = versión nítida): si reemplazas una foto se vuelve a subir.
+  return _nubeSubirImagen(data, 'img:' + blobId + ':' + _nubeHash(data) + ':s', mapa, prog, FOTO_MAX_ANCHO, FOTO_CALIDAD);
 }
 /**
- * Vista nítida opcional (LOPDP). SOLO si el administrador marcó “Nítida al tocar” en una foto protegida
- * se publica TAMBIÉN la copia nítida. Sin esa marca, en la nube únicamente existe la versión difuminada.
- */
-async function _nubeAdjuntarNitida(f, orig, mapa, prog, antes) {
-  let url = '';
-  if (f.privacy && f.reveal && orig && f.blobId) {
-    url = /^https?:\/\//i.test(orig)
-      ? (f.nitidaId || (antes && antes.nitidaId) || '')                      // la foto vino de la nube: se conserva lo ya publicado
-      : await _nubeFotoDeBlob(orig, mapa, prog, false, antes && antes.nitidaId, f.caption);
-  }
-  if (url) f.nitidaId = url; else { delete f.nitidaId; f.reveal = false; }
-}
-/**
- * Foto con “Rostros protegidos” DESMARCADO cuya imagen en la nube es una URL: si esa URL se publicó difuminada
- * (el desenfoque va “quemado” en el archivo), jamás se vuelve nítida sola. Aquí se busca la copia nítida
- * (nitidaId) y, si no existe, se avisa para volver a subir el original.
+ * Fotos publicadas por versiones anteriores del sitio con el desenfoque “quemado” en el archivo.
+ * Si existe una copia nítida (nitidaId) se usa; si no, se avisa para volver a subir el original.
+ * Las fotos publicadas por esta versión llevan sharp:true y no necesitan nada más.
  */
 function _nubeOrigenNitido(f, antes, prog, etiqueta) {
   const r = { orig: f.blobId, borrosa: false };
-  if (f.privacy || !f.blobId || !/^https?:\/\//i.test(f.blobId)) return r;
+  if (!f.blobId || !/^https?:\/\//i.test(f.blobId)) return r;
+  if (f.sharp === true) return r;
   const nitida = f.nitidaId || (antes && antes.nitidaId) || '';
-  const publicadaBorrosa = f.difuminada === true || !!(antes && antes.privacy && antes.blobId === f.blobId);
-  if (nitida && /^https?:\/\//i.test(nitida)) { f.blobId = nitida; r.orig = nitida; }
-  else if (publicadaBorrosa) { r.borrosa = true; prog.borrosas.push(etiqueta || 'foto'); }
+  if (nitida && /^https?:\/\//i.test(nitida)) { f.blobId = nitida; r.orig = nitida; return r; }
+  const publicadaBorrosa = f.difuminada === true || !!(antes && antes.privacy && !antes.sharp && antes.blobId === f.blobId);
+  if (publicadaBorrosa) { r.borrosa = true; prog.borrosas.push(etiqueta || 'foto'); }
   return r;
 }
 function _nubeMarcarDifuminada(f, borrosaPendiente) {
-  if (f.privacy || borrosaPendiente) f.difuminada = true; else delete f.difuminada;
+  delete f.nitidaId; delete f.reveal;                       // ya no existen: la versión publicada ES la nítida
+  if (borrosaPendiente) { f.difuminada = true; delete f.sharp; }
+  else { delete f.difuminada; if (f.blobId) f.sharp = true; }
 }
 function _nubeCancelada(msg) { const e = new Error(msg || 'Publicación cancelada. No se cambió nada.'); e.cancelada = true; return e; }
 
@@ -340,20 +325,18 @@ async function nubePublicar(say) {
 
     // Imagen de portada
     const hero = localStorage.getItem('hero_img_v1') || '';
-    datos.hero_img_v1 = !hero ? '' : /^https?:\/\//i.test(hero) ? hero : await _nubeSubirImagen(hero, 'hero:' + _nubeHash(hero), mapa, prog, false);
+    datos.hero_img_v1 = !hero ? '' : /^https?:\/\//i.test(hero) ? hero : await _nubeSubirImagen(hero, 'hero:' + _nubeHash(hero), mapa, prog, 1600, 0.86);
 
     // Segunda imagen de portada (banda panorámica)
     const hero2 = localStorage.getItem('hero2_img_v1') || '';
-    datos.hero2_img_v1 = !hero2 ? '' : /^https?:\/\//i.test(hero2) ? hero2 : await _nubeSubirImagen(hero2, 'hero2:' + _nubeHash(hero2), mapa, prog, false);
+    datos.hero2_img_v1 = !hero2 ? '' : /^https?:\/\//i.test(hero2) ? hero2 : await _nubeSubirImagen(hero2, 'hero2:' + _nubeHash(hero2), mapa, prog, 1800, 0.86);
 
     // Galería destacada
     const dest = loadDestacadas().map(f => ({ ...f }));
     for (const f of dest) {
       const antes = prevDest.find(x => x && x.id === f.id);
       const o = _nubeOrigenNitido(f, antes, prog, f.caption);
-      const orig = o.orig;
-      f.blobId = await _nubeFotoDeBlob(orig, mapa, prog, !!f.privacy, antes && antes.blobId, f.caption);
-      await _nubeAdjuntarNitida(f, orig, mapa, prog, antes);
+      f.blobId = await _nubeFotoDeBlob(o.orig, mapa, prog, antes && antes.blobId, f.caption);
       _nubeMarcarDifuminada(f, o.borrosa);
     }
     datos.destacadas_v1 = JSON.stringify(dest);
@@ -365,9 +348,7 @@ async function nubePublicar(say) {
       for (let i = 0; i < fs.length; i++) {
         const antes = pp && pp.fotos && pp.fotos[i];
         const o = _nubeOrigenNitido(fs[i], antes, prog, fs[i].caption || p.nombre);
-        const orig = o.orig;
-        fs[i].blobId = await _nubeFotoDeBlob(orig, mapa, prog, !!fs[i].privacy, antes && antes.blobId, fs[i].caption || p.nombre);
-        await _nubeAdjuntarNitida(fs[i], orig, mapa, prog, antes);
+        fs[i].blobId = await _nubeFotoDeBlob(o.orig, mapa, prog, antes && antes.blobId, fs[i].caption || p.nombre);
         _nubeMarcarDifuminada(fs[i], o.borrosa);
       }
     }
@@ -481,7 +462,7 @@ function nubeInitPanel() {
       const r = await nubePublicar(m => { b.textContent = '⏳ ' + m; });
       let msg = '✅ Publicado. Tus visitantes ya ven las fotos, videos y música.' + (r.fotos ? ' (' + r.fotos + ' foto(s) subidas)' : '');
       if (r.omitidos.length) msg += '\n⚠️ No se subieron: ' + r.omitidos.join(', ') + '. Usa un enlace de YouTube o un MP3 más liviano.';
-      if (r.borrosas && r.borrosas.length) msg += '\n⚠️ Siguen difuminadas en la nube (se publicaron con rostros protegidos y este equipo no tiene el original): ' + r.borrosas.slice(0, 8).join(', ') + '. Vuelve a subir la foto original en Galería y publica otra vez.';
+      if (r.borrosas && r.borrosas.length) msg += '\n⚠️ Estas fotos se publicaron con una versión antigua ya difuminada en el archivo y este equipo no tiene el original: ' + r.borrosas.slice(0, 8).join(', ') + '. Vuelve a subir la foto original en Galería y publica otra vez.';
       log(msg); await nubeCargar();
     } catch (e) {
       log(e && e.cancelada ? '↩️ ' + e.message : '❌ No se pudo publicar: ' + ((e && e.message) || e));
@@ -495,7 +476,7 @@ function nubeInitPanel() {
   $('nubeTraerBtn')?.addEventListener('click', async () => {
     await nubeCargar();
     if (!NUBE.datos) { alert('Todavía no hay nada publicado en la nube.'); return; }
-    if (!confirm('Esto reemplazará las fotos, videos, música y ajustes de ESTE navegador por lo que está publicado.\n\nOjo: de las fotos con “rostros protegidos” la nube solo guarda la versión difuminada; conserva tus originales.\n\n¿Continuar?')) return;
+    if (!confirm('Esto reemplazará las fotos, videos, música y ajustes de ESTE navegador por lo que está publicado.\n\n¿Continuar?')) return;
     const n = nubeTraer(); alert('✅ Listo (' + n + ' secciones). Se recargará la página.'); location.reload();
   });
   $('nubeDeshacerBtn')?.addEventListener('click', async () => {
@@ -3698,51 +3679,19 @@ function iniciarAmbienteNavideno(motivo) {
   reproducir(false);
 }
 
-/** “Toca para ver”: alterna la foto protegida entre difuminada y nítida EN SU MISMO RECUADRO (sin visor ni cambio de tamaño). */
+/** “Toca para ver”: alterna la foto protegida entre desenfocada (CSS) y 100 % nítida EN SU MISMO RECUADRO (sin visor ni cambio de tamaño). */
 function _figProteger(fig) {
-  const img = fig.querySelector('img');
-  if (img && fig._srcProtegida) img.setAttribute('src', fig._srcProtegida);   // vuelve a la versión protegida
   fig.classList.remove('revelada');
   fig.classList.add('mostrar-privacidad');
   fig.setAttribute('aria-pressed', 'false');
 }
 function _figRevelar(fig) {
-  fig.classList.remove('mostrar-privacidad', 'cargando-nitida');
+  fig.classList.remove('mostrar-privacidad');
   fig.classList.add('revelada');
   fig.setAttribute('aria-pressed', 'true');
 }
 function alternarFotoProtegida(fig) {
-  if (fig._cargandoNitida) return;
-  if (fig.classList.contains('revelada')) { _figProteger(fig); return; }   // segundo toque: se difumina otra vez
-  const img = fig.querySelector('img');
-  const nitida = fig.dataset.nitida || '';
-  if (img && nitida) {
-    if (!fig._srcProtegida) fig._srcProtegida = img.getAttribute('src');
-    if (fig._nitidaLista) { img.setAttribute('src', nitida); _figRevelar(fig); return; }   // ya precargada: instantáneo
-    fig._cargandoNitida = true;
-    fig.classList.add('cargando-nitida');
-    const pre = new Image();
-    pre.onload = () => { fig._cargandoNitida = false; fig._nitidaLista = true; img.setAttribute('src', nitida); _figRevelar(fig); };
-    pre.onerror = () => { fig._cargandoNitida = false; fig.classList.remove('cargando-nitida'); };   // si no carga, sigue protegida
-    pre.src = nitida;
-  } else {
-    _figRevelar(fig);   // original local (administrador): solo se quita el desenfoque
-  }
-}
-/** Descarga en segundo plano las versiones nítidas autorizadas cuando la tarjeta está por aparecer, para que el toque sea instantáneo. */
-function galeriaPrecargarNitidas() {
-  const figs = document.querySelectorAll('#galeria .galeria-item[data-nitida]');
-  if (!figs.length) return;
-  const cargar = fig => {
-    if (fig._nitidaLista || fig._precarga) return;
-    fig._precarga = true;
-    const p = new Image();
-    p.onload = () => { fig._nitidaLista = true; };
-    p.src = fig.dataset.nitida;
-  };
-  if (!('IntersectionObserver' in window)) { figs.forEach(cargar); return; }
-  const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { cargar(en.target); io.unobserve(en.target); } }), { rootMargin: '300px 0px' });
-  figs.forEach(f => io.observe(f));
+  if (fig.classList.contains('revelada')) _figProteger(fig); else _figRevelar(fig);
 }
 
 // Música SOLO mientras se ve la sección Galería
@@ -3849,12 +3798,12 @@ function saveProyectosMeta(data) {
 
 /* Destacadas (galería general de intriga — 6 espacios) */
 const DESTACADAS_DEFAULT = [
-  { id: 'd1', caption: 'Entrega de juguetes', privacy: true, blobId: '' },
-  { id: 'd2', caption: 'Caritas pintadas', privacy: true, blobId: '' },
-  { id: 'd3', caption: 'La mañana deportiva', privacy: true, blobId: '' },
-  { id: 'd4', caption: 'Compartiendo caramelos', privacy: true, blobId: '' },
-  { id: 'd5', caption: 'Sonrisas que inspiran', privacy: true, blobId: '' },
-  { id: 'd6', caption: 'Navidad en comunidad', privacy: true, blobId: '' }
+  { id: 'd1', caption: 'Entrega de juguetes', privacy: false, blobId: '' },
+  { id: 'd2', caption: 'Caritas pintadas', privacy: false, blobId: '' },
+  { id: 'd3', caption: 'La mañana deportiva', privacy: false, blobId: '' },
+  { id: 'd4', caption: 'Compartiendo caramelos', privacy: false, blobId: '' },
+  { id: 'd5', caption: 'Sonrisas que inspiran', privacy: false, blobId: '' },
+  { id: 'd6', caption: 'Navidad en comunidad', privacy: false, blobId: '' }
 ];
 function loadDestacadas() {
   try {
@@ -3904,25 +3853,21 @@ function renderHeroPublico() {
   }
 }
 
-/* Estado de protección de una foto: difuminada (siempre por defecto) y, solo con autorización, “ver nítida”. */
+/* Estado de protección de una foto: SOLO si privacy === true se aplica el desenfoque CSS y el “Toca para ver”. */
 function galeriaPrivInfo(f) {
-  const local = !!(f && f.blobId) && !/^https?:\/\//i.test(f.blobId);   // original en este navegador (modo administrador)
+  const local = !!(f && f.blobId) && !/^https?:\/\//i.test(f.blobId);
   const priv = !!(f && f.privacy);
-  const nitida = (!local && priv && f.reveal && f.nitidaId) ? String(f.nitidaId) : '';
-  const puede = priv && (local || (!!f.reveal && !!nitida));
-  return { local, priv, nitida, puede };
+  return { local, priv, nitida: '', puede: priv };
 }
 function galeriaPrivClases(f) {
-  const i = galeriaPrivInfo(f);
-  return (i.priv ? ' mostrar-privacidad' : '') + (i.puede ? ' puede-revelar' : '');
+  return galeriaPrivInfo(f).priv ? ' mostrar-privacidad puede-revelar' : '';
 }
 function galeriaPrivAttrs(f) {
-  const i = galeriaPrivInfo(f);
-  return (i.puede ? ' data-reveal="1"' : '') + (i.nitida ? ' data-nitida="' + i.nitida.replace(/"/g, '&quot;') + '"' : '') + (i.local ? ' data-local="1"' : '');
+  return galeriaPrivInfo(f).priv ? ' data-reveal="1"' : '';
 }
-/** Si “Rostros protegidos” está desmarcado y existe copia nítida publicada, esa es la que se muestra (nunca la difuminada). */
+/** La imagen publicada ya es nítida. Solo para datos antiguos: si existe copia nítida (nitidaId) se prefiere a la versión que se subió difuminada. */
 function galeriaBlobVisible(f) {
-  if (f && !f.privacy && f.nitidaId && /^https?:\/\//i.test(f.nitidaId) && (!f.blobId || /^https?:\/\//i.test(f.blobId))) return f.nitidaId;
+  if (f && f.nitidaId && /^https?:\/\//i.test(f.nitidaId) && (!f.blobId || /^https?:\/\//i.test(f.blobId))) return f.nitidaId;
   return f ? f.blobId : '';
 }
 function _escAttr(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
@@ -3935,8 +3880,7 @@ function galeriaA11yAttrs(f, titulo) {
 function galeriaOverlayHtml(f) {
   const i = galeriaPrivInfo(f);
   if (!i.priv) return '';   // sin protección: ninguna capa ni etiqueta sobre la foto
-  const soloAdmin = i.local && !(f && f.reveal);   // el visitante no podrá verla nítida: solo tú en este equipo
-  const txt = !i.puede ? '🔒 Rostros protegidos' : (soloAdmin ? '👁 Toca para ver · solo tú' : '👁 Toca para ver');
+  const txt = '👁 Toca para ver';
   return '<div class="privacidad-overlay" aria-hidden="true"><span class="etiqueta-foto">' + txt + '</span></div>';
 }
 
@@ -4021,7 +3965,6 @@ async function renderGaleriaPublica() {
       <div class="galeria">${destHtmlParts.join('')}</div>
     </div>
     ${proyHtml ? `<div style="margin-top:1rem"><h3 style="font-family:Fraunces,serif;font-size:1.35rem;margin:0 0 1.2rem">Visitas y proyectos</h3>${proyHtml}</div>` : ''}`;
-  galeriaPrecargarNitidas();
 }
 
 let proyPendingFiles = []; // [{ src: dataURL, privacy: bool }] temporales antes de crear proyecto
@@ -4043,10 +3986,10 @@ function renderProyPreview() {
     <div data-pend-card="${i}" style="width:96px">
       <div style="aspect-ratio:1;border-radius:8px;overflow:hidden;position:relative;background:#eee">
         <img src="${it.src}" style="width:100%;height:100%;object-fit:cover">
-        <span data-pend-badge style="position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:.62rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;display:${it.privacy ? 'inline-block' : 'none'}">🔒 Difuminada</span>
+        <span data-pend-badge style="position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:.62rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;display:${it.privacy ? 'inline-block' : 'none'}">🔒 Protegida</span>
       </div>
       <label style="display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:800;margin-top:.3rem;cursor:pointer">
-        <input type="checkbox" data-pend-priv="${i}" ${it.privacy ? 'checked' : ''}> Difuminar rostros
+        <input type="checkbox" data-pend-priv="${i}" ${it.privacy ? 'checked' : ''}> Rostros protegidos
       </label>
     </div>`
   ).join('');
@@ -4066,8 +4009,8 @@ async function addPendingFiles(fileList) {
     if (!f.type.startsWith('image/')) continue;
     if (f.size > 6 * 1024 * 1024) { alert(`«${f.name}» supera 6 MB. Comprime un poco e inténtalo de nuevo.`); continue; }
     try {
-      // La protección de rostros es lo normal: cada foto nueva entra difuminada salvo que se desmarque
-      proyPendingFiles.push({ src: await readFileAsDataURL(f), privacy: document.getElementById('proyPrivacy')?.checked !== false });
+      // Cada foto nueva entra NÍTIDA (1200 px, 0.85); solo se protege si marcas la casilla
+      proyPendingFiles.push({ src: await fotoNitidaDeArchivo(f), privacy: document.getElementById('proyPrivacy')?.checked === true });
     } catch (err) {
       console.warn(err);
       alert('No se pudo leer «' + f.name + '»');
@@ -4094,14 +4037,15 @@ async function renderAdminProyectos() {
         <div data-foto-card style="width:108px;position:relative">
           <div style="aspect-ratio:1;border-radius:10px;overflow:hidden;background:#eee;position:relative">
             ${src ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover">` : '<div style="display:grid;place-items:center;height:100%;font-size:.65rem;color:#999">…</div>'}
-            <span data-foto-badge style="position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:.62rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;display:${f.privacy ? 'inline-block' : 'none'}">🔒 Difuminada</span>
+            <span data-foto-badge style="position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:.62rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;display:${f.privacy ? 'inline-block' : 'none'}">🔒 Protegida</span>
           </div>
           <button type="button" data-del-foto="${p.id}" data-fi="${i}" title="Quitar" style="position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:none;background:var(--rojo);color:#fff;font-size:.7rem;cursor:pointer">×</button>
           <label style="display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:800;margin-top:.3rem;cursor:pointer;line-height:1.15">
-            <input type="checkbox" data-priv-foto="${p.id}" data-fi="${i}" ${f.privacy ? 'checked' : ''}> Difuminar rostros
+            <input type="checkbox" data-priv-foto="${p.id}" data-fi="${i}" ${f.privacy ? 'checked' : ''}> Rostros protegidos (toca para ver)
           </label>
-          <label data-rev-wrap style="display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:700;margin-top:.2rem;cursor:pointer;line-height:1.15;opacity:${f.privacy ? 1 : .45}">
-            <input type="checkbox" data-rev-foto="${p.id}" data-fi="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Toca para ver (publica la foto nítida)
+          <label class="btn btn-ghost" style="display:block;text-align:center;margin-top:.35rem;padding:.3rem .4rem;font-size:.7rem;cursor:pointer;line-height:1.2">
+            📷 Subir foto nítida
+            <input type="file" accept="image/*" data-repl-foto="${p.id}" data-fi="${i}" style="display:none">
           </label>
         </div>`);
     }
@@ -4117,7 +4061,7 @@ async function renderAdminProyectos() {
             + Fotos
             <input type="file" accept="image/*" multiple data-add-proy="${p.id}" style="display:none">
           </label>
-          <button type="button" class="btn btn-ghost" data-priv-todas="${p.id}" data-val="1" style="padding:.4rem .8rem;font-size:.8rem">🔒 Difuminar todas</button>
+          <button type="button" class="btn btn-ghost" data-priv-todas="${p.id}" data-val="1" style="padding:.4rem .8rem;font-size:.8rem">🔒 Proteger todas</button>
           <button type="button" class="btn btn-ghost" data-priv-todas="${p.id}" data-val="0" style="padding:.4rem .8rem;font-size:.8rem">🔓 Todas nítidas</button>
           <button type="button" class="btn btn-ghost" data-del-proy="${p.id}" style="padding:.4rem .8rem;font-size:.8rem;color:var(--rojo)">Eliminar</button>
         </div>
@@ -4152,7 +4096,6 @@ async function renderAdminProyectos() {
       await renderGaleriaPublica();
     });
   });
-  const textoAutorizacion = 'Al activar esto se publicará TAMBIÉN la versión nítida de la foto en la nube: cualquier visitante podrá verla al tocarla (y quien inspeccione la página podría obtener el enlace).\n\nActívalo solo si tienes la autorización del representante legal de los menores que aparecen (LOPDP).\n\n¿Confirmas que cuentas con esa autorización?';
   lista.querySelectorAll('[data-priv-foto]').forEach(inp => {
     inp.addEventListener('change', async () => {
       const data = loadProyectosMeta();
@@ -4160,28 +4103,41 @@ async function renderAdminProyectos() {
       const foto = p && p.fotos[+inp.dataset.fi];
       if (!foto) return;
       foto.privacy = inp.checked;
-      if (!inp.checked) foto.reveal = false;
+      delete foto.reveal;
       saveProyectosMeta(data);
-      const card = inp.closest('[data-foto-card]');
-      const badge = card?.querySelector('[data-foto-badge]');
-      const wrap = card?.querySelector('[data-rev-wrap]');
-      const rev = card?.querySelector('[data-rev-foto]');
+      const badge = inp.closest('[data-foto-card]')?.querySelector('[data-foto-badge]');
       if (badge) badge.style.display = inp.checked ? 'inline-block' : 'none';
-      if (wrap) wrap.style.opacity = inp.checked ? 1 : .45;
-      if (rev) { rev.disabled = !inp.checked; if (!inp.checked) rev.checked = false; }
       await renderGaleriaPublica();
     });
   });
-  lista.querySelectorAll('[data-rev-foto]').forEach(inp => {
-    inp.addEventListener('change', async () => {
-      if (inp.checked && !confirm(textoAutorizacion)) { inp.checked = false; return; }
-      const data = loadProyectosMeta();
-      const p = data.find(x => x.id === inp.dataset.revFoto);
-      const foto = p && p.fotos[+inp.dataset.fi];
-      if (!foto) return;
-      foto.reveal = inp.checked && !!foto.privacy;
-      saveProyectosMeta(data);
-      await renderGaleriaPublica();
+  // Reemplazar una foto: se procesa nítida (1200 px · 0.85) y la vista previa se actualiza al instante
+  lista.querySelectorAll('[data-repl-foto]').forEach(inp => {
+    inp.addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file || !file.type.startsWith('image/')) return;
+      if (file.size > 6 * 1024 * 1024) { alert('Máx. 6 MB'); return; }
+      try {
+        const src = await fotoNitidaDeArchivo(file);
+        const prev = inp.closest('[data-foto-card]')?.querySelector('img');
+        if (prev) prev.src = src;                                  // vista previa nítida inmediata
+        const data = loadProyectosMeta();
+        const p = data.find(x => x.id === inp.dataset.replFoto);
+        const foto = p && p.fotos[+inp.dataset.fi];
+        if (!foto) return;
+        const viejo = foto.blobId;
+        const blobId = crypto.randomUUID();                        // id nuevo: evita que se siga viendo la foto anterior en caché
+        await proyPutBlob(blobId, src);
+        if (viejo && !/^https?:\/\//i.test(viejo)) { await proyDelBlob(viejo); delete _blobUrlCache[viejo]; }
+        foto.blobId = blobId;
+        delete foto.nitidaId; delete foto.difuminada; delete foto.sharp; delete foto.reveal;
+        saveProyectosMeta(data);
+        await renderAdminProyectos();
+        await renderGaleriaPublica();
+      } catch (err) {
+        console.error(err);
+        alert('No se pudo guardar la foto. Prueba con una más liviana.');
+      }
     });
   });
   lista.querySelectorAll('[data-priv-todas]').forEach(btn => {
@@ -4191,7 +4147,7 @@ async function renderAdminProyectos() {
       const data = loadProyectosMeta();
       const p = data.find(x => x.id === btn.dataset.privTodas);
       if (!p) return;
-      (p.fotos || []).forEach(f => { f.privacy = val; if (!val) f.reveal = false; });
+      (p.fotos || []).forEach(f => { f.privacy = val; delete f.reveal; });
       saveProyectosMeta(data);
       await renderAdminProyectos();
       await renderGaleriaPublica();
@@ -4207,10 +4163,10 @@ async function renderAdminProyectos() {
       try {
         for (const f of files) {
           if (!f.type.startsWith('image/') || f.size > 6*1024*1024) continue;
-          const src = await readFileAsDataURL(f);
+          const src = await fotoNitidaDeArchivo(f);
           const blobId = crypto.randomUUID();
           await proyPutBlob(blobId, src);
-          p.fotos.push({ caption: f.name.replace(/\.[^.]+$/, ''), privacy: true, reveal: false, blobId });
+          p.fotos.push({ caption: f.name.replace(/\.[^.]+$/, ''), privacy: false, blobId });
         }
         saveProyectosMeta(data);
         await renderAdminProyectos();
@@ -4238,13 +4194,13 @@ async function renderAdminDestacadas() {
       <div data-dest-drop="${i}" style="aspect-ratio:1;border-radius:12px;overflow:hidden;background:#eee;margin-bottom:.5rem;display:grid;place-items:center;border:2px dashed rgba(176,139,110,.4);cursor:pointer">
         ${src ? `<img src="${src}" style="width:100%;height:100%;object-fit:cover">` : '<span style="font-size:.78rem;color:#999;text-align:center;padding:.5rem">Arrastra o clic</span>'}
       </div>
-      <input type="file" accept="image/*" data-dest-file="${i}" style="display:none">
+      <label class="btn btn-ghost" style="display:block;text-align:center;margin-bottom:.5rem;padding:.45rem .6rem;font-size:.82rem;cursor:pointer">
+        📷 Subir foto nítida
+        <input type="file" accept="image/*" data-dest-file="${i}" style="display:none">
+      </label>
       <input type="text" class="f-in" data-dest-cap="${i}" value="${(f.caption||'').replace(/"/g,'&quot;')}" placeholder="Leyenda" style="margin-bottom:.4rem;font-size:.85rem">
       <label style="font-size:.8rem;font-weight:700;display:flex;align-items:center;gap:.35rem">
-        <input type="checkbox" data-dest-priv="${i}" ${f.privacy?'checked':''}> Rostros protegidos
-      </label>
-      <label style="font-size:.75rem;font-weight:700;display:flex;align-items:center;gap:.35rem;margin-top:.25rem;opacity:${f.privacy ? 1 : .45}">
-        <input type="checkbox" data-dest-rev="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Toca para ver (publica la foto nítida)
+        <input type="checkbox" data-dest-priv="${i}" ${f.privacy?'checked':''}> Rostros protegidos (difuminar y «Toca para ver»)
       </label>
     </div>`);
   }
@@ -4254,10 +4210,15 @@ async function renderAdminDestacadas() {
     if (!file?.type.startsWith('image/')) return;
     if (file.size > 6*1024*1024) { alert('Máx. 6 MB'); return; }
     const data = loadDestacadas();
-    const src = await readFileAsDataURL(file);
-    const blobId = data[i].blobId || crypto.randomUUID();
+    const src = await fotoNitidaDeArchivo(file);
+    const zona = cont.querySelector(`[data-dest-drop="${i}"]`);
+    if (zona) zona.innerHTML = `<img src="${src}" style="width:100%;height:100%;object-fit:cover">`;   // vista previa nítida inmediata
+    const viejo = data[i].blobId;
+    const blobId = crypto.randomUUID();                            // id nuevo: evita que se siga viendo la foto anterior en caché
     await proyPutBlob(blobId, src);
+    if (viejo && !/^https?:\/\//i.test(viejo)) { await proyDelBlob(viejo); delete _blobUrlCache[viejo]; }
     data[i].blobId = blobId;
+    delete data[i].nitidaId; delete data[i].difuminada; delete data[i].sharp; delete data[i].reveal;
     saveDestacadas(data);
     await renderAdminDestacadas();
     await renderGaleriaPublica();
@@ -4293,19 +4254,7 @@ async function renderAdminDestacadas() {
       const data = loadDestacadas();
       const d = data[+inp.dataset.destPriv];
       d.privacy = inp.checked;
-      if (!inp.checked) d.reveal = false;
-      saveDestacadas(data);
-      const rev = cont.querySelector(`[data-dest-rev="${inp.dataset.destPriv}"]`);
-      if (rev) { rev.disabled = !inp.checked; if (!inp.checked) rev.checked = false; rev.closest('label').style.opacity = inp.checked ? 1 : .45; }
-      await renderGaleriaPublica();
-    });
-  });
-  cont.querySelectorAll('[data-dest-rev]').forEach(inp => {
-    inp.addEventListener('change', async () => {
-      if (inp.checked && !confirm('Al activar esto se publicará TAMBIÉN la versión nítida de la foto en la nube: cualquier visitante podrá verla al tocarla (y quien inspeccione la página podría obtener el enlace).\n\nActívalo solo si tienes la autorización del representante legal de los menores que aparecen (LOPDP).\n\n¿Confirmas que cuentas con esa autorización?')) { inp.checked = false; return; }
-      const data = loadDestacadas();
-      const d = data[+inp.dataset.destRev];
-      d.reveal = inp.checked && !!d.privacy;
+      delete d.reveal;
       saveDestacadas(data);
       await renderGaleriaPublica();
     });
@@ -4352,7 +4301,7 @@ function initGaleriaAdminUI() {
       for (let i = 0; i < proyPendingFiles.length; i++) {
         const blobId = crypto.randomUUID();
         await proyPutBlob(blobId, proyPendingFiles[i].src);
-        fotos.push({ caption: `Foto ${i + 1}`, privacy: !!proyPendingFiles[i].privacy, reveal: false, blobId });
+        fotos.push({ caption: `Foto ${i + 1}`, privacy: !!proyPendingFiles[i].privacy, blobId });
       }
       const data = loadProyectosMeta();
       data.unshift({ id: crypto.randomUUID(), nombre, lugar, anio, fotos });
