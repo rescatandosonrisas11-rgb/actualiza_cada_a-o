@@ -300,13 +300,30 @@ async function _nubeAdjuntarNitida(f, orig, mapa, prog, antes) {
   }
   if (url) f.nitidaId = url; else { delete f.nitidaId; f.reveal = false; }
 }
+/**
+ * Foto con “Rostros protegidos” DESMARCADO cuya imagen en la nube es una URL: si esa URL se publicó difuminada
+ * (el desenfoque va “quemado” en el archivo), jamás se vuelve nítida sola. Aquí se busca la copia nítida
+ * (nitidaId) y, si no existe, se avisa para volver a subir el original.
+ */
+function _nubeOrigenNitido(f, antes, prog, etiqueta) {
+  const r = { orig: f.blobId, borrosa: false };
+  if (f.privacy || !f.blobId || !/^https?:\/\//i.test(f.blobId)) return r;
+  const nitida = f.nitidaId || (antes && antes.nitidaId) || '';
+  const publicadaBorrosa = f.difuminada === true || !!(antes && antes.privacy && antes.blobId === f.blobId);
+  if (nitida && /^https?:\/\//i.test(nitida)) { f.blobId = nitida; r.orig = nitida; }
+  else if (publicadaBorrosa) { r.borrosa = true; prog.borrosas.push(etiqueta || 'foto'); }
+  return r;
+}
+function _nubeMarcarDifuminada(f, borrosaPendiente) {
+  if (f.privacy || borrosaPendiente) f.difuminada = true; else delete f.difuminada;
+}
 function _nubeCancelada(msg) { const e = new Error(msg || 'Publicación cancelada. No se cambió nada.'); e.cancelada = true; return e; }
 
 /* ---------- Publicación (solo administrador) ---------- */
 async function nubePublicar(say) {
   if (!nubeUrl()) throw new Error('Primero pega la URL de tu Apps Script y pulsa “Guardar URL”.');
   if (!estaDesbloqueado()) throw new Error('Tu sesión de administrador venció. Vuelve a entrar con tu clave.');
-  const prog = { n: 0, say: say || (() => {}), faltan: [] };
+  const prog = { n: 0, say: say || (() => {}), faltan: [], borrosas: [] };
   const mapa = _nubeMapa();
   const datos = {};
   const omitidos = [];
@@ -333,9 +350,11 @@ async function nubePublicar(say) {
     const dest = loadDestacadas().map(f => ({ ...f }));
     for (const f of dest) {
       const antes = prevDest.find(x => x && x.id === f.id);
-      const orig = f.blobId;
+      const o = _nubeOrigenNitido(f, antes, prog, f.caption);
+      const orig = o.orig;
       f.blobId = await _nubeFotoDeBlob(orig, mapa, prog, !!f.privacy, antes && antes.blobId, f.caption);
       await _nubeAdjuntarNitida(f, orig, mapa, prog, antes);
+      _nubeMarcarDifuminada(f, o.borrosa);
     }
     datos.destacadas_v1 = JSON.stringify(dest);
 
@@ -345,15 +364,17 @@ async function nubePublicar(say) {
       const pp = prevProy.find(x => x && x.id === p.id), fs = p.fotos || [];
       for (let i = 0; i < fs.length; i++) {
         const antes = pp && pp.fotos && pp.fotos[i];
-        const orig = fs[i].blobId;
+        const o = _nubeOrigenNitido(fs[i], antes, prog, fs[i].caption || p.nombre);
+        const orig = o.orig;
         fs[i].blobId = await _nubeFotoDeBlob(orig, mapa, prog, !!fs[i].privacy, antes && antes.blobId, fs[i].caption || p.nombre);
         await _nubeAdjuntarNitida(fs[i], orig, mapa, prog, antes);
+        _nubeMarcarDifuminada(fs[i], o.borrosa);
       }
     }
     datos.proyectos_meta_v2 = JSON.stringify(proy);
 
     // Videos, aliados, meta
-    datos.videos_v1 = JSON.stringify(loadVideos());
+    datos.videos_v1 = JSON.stringify(loadVideos().map(v => ({ ...v, yt: (ytParse(v.yt) || {}).embed || '' })));
     datos.aliados_publicos_v1 = JSON.stringify(loadAliados());
     datos.meta_campana_2026 = JSON.stringify(loadMeta());
 
@@ -386,7 +407,7 @@ async function nubePublicar(say) {
     guardado = await _nubePost({ accion: 'guardar', datos });
   } finally { _nubeGuardarMapa(mapa); }
   try { localStorage.setItem('nube_base_v1', guardado.actualizado || ''); localStorage.removeItem('nube_pend_v1'); localStorage.setItem('nube_ultima_v1', new Date().toISOString()); } catch (e) {}
-  return { fotos: prog.n, omitidos };
+  return { fotos: prog.n, omitidos, borrosas: prog.borrosas };
 }
 
 /** Trae lo publicado a este equipo (útil si administras desde otro computador). */
@@ -460,6 +481,7 @@ function nubeInitPanel() {
       const r = await nubePublicar(m => { b.textContent = '⏳ ' + m; });
       let msg = '✅ Publicado. Tus visitantes ya ven las fotos, videos y música.' + (r.fotos ? ' (' + r.fotos + ' foto(s) subidas)' : '');
       if (r.omitidos.length) msg += '\n⚠️ No se subieron: ' + r.omitidos.join(', ') + '. Usa un enlace de YouTube o un MP3 más liviano.';
+      if (r.borrosas && r.borrosas.length) msg += '\n⚠️ Siguen difuminadas en la nube (se publicaron con rostros protegidos y este equipo no tiene el original): ' + r.borrosas.slice(0, 8).join(', ') + '. Vuelve a subir la foto original en Galería y publica otra vez.';
       log(msg); await nubeCargar();
     } catch (e) {
       log(e && e.cancelada ? '↩️ ' + e.message : '❌ No se pudo publicar: ' + ((e && e.message) || e));
@@ -3676,38 +3698,51 @@ function iniciarAmbienteNavideno(motivo) {
   reproducir(false);
 }
 
-/** Muestra una foto protegida en nítido unos segundos y luego la vuelve a proteger (la protección es lo normal). */
-const REVELAR_MS = 6000;
-function revelarFotoNitida(fig) {
-  if (fig._rev || fig._cargandoNitida) return;
+/** “Toca para ver”: alterna la foto protegida entre difuminada y nítida EN SU MISMO RECUADRO (sin visor ni cambio de tamaño). */
+function _figProteger(fig) {
+  const img = fig.querySelector('img');
+  if (img && fig._srcProtegida) img.setAttribute('src', fig._srcProtegida);   // vuelve a la versión protegida
+  fig.classList.remove('revelada');
+  fig.classList.add('mostrar-privacidad');
+  fig.setAttribute('aria-pressed', 'false');
+}
+function _figRevelar(fig) {
+  fig.classList.remove('mostrar-privacidad', 'cargando-nitida');
+  fig.classList.add('revelada');
+  fig.setAttribute('aria-pressed', 'true');
+}
+function alternarFotoProtegida(fig) {
+  if (fig._cargandoNitida) return;
+  if (fig.classList.contains('revelada')) { _figProteger(fig); return; }   // segundo toque: se difumina otra vez
   const img = fig.querySelector('img');
   const nitida = fig.dataset.nitida || '';
-  const protegida = img ? img.getAttribute('src') : '';
-  const ocultar = () => {
-    clearTimeout(fig._revT);
-    if (img && nitida && protegida) img.setAttribute('src', protegida);
-    fig.classList.remove('revelada');
-    fig.classList.add('mostrar-privacidad');
-    fig._rev = false;
-    fig._ocultar = null;
-  };
-  const mostrar = () => {
-    fig._rev = true;
-    fig._ocultar = ocultar;
-    fig.classList.remove('mostrar-privacidad');
-    fig.classList.add('revelada');
-    clearTimeout(fig._revT);
-    fig._revT = setTimeout(ocultar, REVELAR_MS);
-  };
   if (img && nitida) {
+    if (!fig._srcProtegida) fig._srcProtegida = img.getAttribute('src');
+    if (fig._nitidaLista) { img.setAttribute('src', nitida); _figRevelar(fig); return; }   // ya precargada: instantáneo
     fig._cargandoNitida = true;
+    fig.classList.add('cargando-nitida');
     const pre = new Image();
-    pre.onload = () => { fig._cargandoNitida = false; img.setAttribute('src', nitida); mostrar(); };
-    pre.onerror = () => { fig._cargandoNitida = false; };   // si no carga, la foto sigue protegida
+    pre.onload = () => { fig._cargandoNitida = false; fig._nitidaLista = true; img.setAttribute('src', nitida); _figRevelar(fig); };
+    pre.onerror = () => { fig._cargandoNitida = false; fig.classList.remove('cargando-nitida'); };   // si no carga, sigue protegida
     pre.src = nitida;
   } else {
-    mostrar();
+    _figRevelar(fig);   // original local (administrador): solo se quita el desenfoque
   }
+}
+/** Descarga en segundo plano las versiones nítidas autorizadas cuando la tarjeta está por aparecer, para que el toque sea instantáneo. */
+function galeriaPrecargarNitidas() {
+  const figs = document.querySelectorAll('#galeria .galeria-item[data-nitida]');
+  if (!figs.length) return;
+  const cargar = fig => {
+    if (fig._nitidaLista || fig._precarga) return;
+    fig._precarga = true;
+    const p = new Image();
+    p.onload = () => { fig._nitidaLista = true; };
+    p.src = fig.dataset.nitida;
+  };
+  if (!('IntersectionObserver' in window)) { figs.forEach(cargar); return; }
+  const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting) { cargar(en.target); io.unobserve(en.target); } }), { rootMargin: '300px 0px' });
+  figs.forEach(f => io.observe(f));
 }
 
 // Música SOLO mientras se ve la sección Galería
@@ -3736,16 +3771,20 @@ function revelarFotoNitida(fig) {
     iniciarAmbienteNavideno('foto');
     const fig = e.target.closest('.galeria-item');
     if (!fig) return;
-    // Foto ya revelada: un nuevo toque la vuelve a proteger al instante
-    if (fig.classList.contains('revelada') && typeof fig._ocultar === 'function') { fig._ocultar(); return; }
-    const ov = e.target.closest('.privacidad-overlay');
-    if (ov && fig.classList.contains('mostrar-privacidad')) {
-      // Solo se puede ver nítida si la foto lo permite (autorización marcada por el administrador).
-      // Excepción: el administrador, en su propio equipo, puede previsualizar su original.
-      const adminLocal = fig.dataset.local === '1' && typeof estaDesbloqueado === 'function' && estaDesbloqueado();
-      if (fig.dataset.reveal !== '1' && !adminLocal) return;
-      revelarFotoNitida(fig);
-    }
+    const protegida = fig.classList.contains('mostrar-privacidad'), revelada = fig.classList.contains('revelada');
+    if (!protegida && !revelada) return;                                // foto sin protección: ya se ve nítida, no hace nada
+    if (protegida && fig.dataset.reveal !== '1') return;                // sin versión nítida autorizada: sigue protegida
+    alternarFotoProtegida(fig);                                         // toca = se ve · vuelve a tocar = se difumina
+  });
+
+  // Teclado: Enter o Espacio sobre una tarjeta protegida hace lo mismo que tocarla
+  sec.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const fig = e.target.closest ? e.target.closest('.galeria-item[role="button"]') : null;
+    if (!fig || e.target !== fig) return;
+    e.preventDefault();
+    const protegida = fig.classList.contains('mostrar-privacidad'), revelada = fig.classList.contains('revelada');
+    if ((protegida && fig.dataset.reveal === '1') || revelada) alternarFotoProtegida(fig);
   });
 })();
 
@@ -3870,7 +3909,7 @@ function galeriaPrivInfo(f) {
   const local = !!(f && f.blobId) && !/^https?:\/\//i.test(f.blobId);   // original en este navegador (modo administrador)
   const priv = !!(f && f.privacy);
   const nitida = (!local && priv && f.reveal && f.nitidaId) ? String(f.nitidaId) : '';
-  const puede = priv && !!f.reveal && (local || !!nitida);
+  const puede = priv && (local || (!!f.reveal && !!nitida));
   return { local, priv, nitida, puede };
 }
 function galeriaPrivClases(f) {
@@ -3881,10 +3920,24 @@ function galeriaPrivAttrs(f) {
   const i = galeriaPrivInfo(f);
   return (i.puede ? ' data-reveal="1"' : '') + (i.nitida ? ' data-nitida="' + i.nitida.replace(/"/g, '&quot;') + '"' : '') + (i.local ? ' data-local="1"' : '');
 }
+/** Si “Rostros protegidos” está desmarcado y existe copia nítida publicada, esa es la que se muestra (nunca la difuminada). */
+function galeriaBlobVisible(f) {
+  if (f && !f.privacy && f.nitidaId && /^https?:\/\//i.test(f.nitidaId) && (!f.blobId || /^https?:\/\//i.test(f.blobId))) return f.nitidaId;
+  return f ? f.blobId : '';
+}
+function _escAttr(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+/** Accesibilidad del “toca para ver”: solo las fotos protegidas que se pueden revelar son pulsables. */
+function galeriaA11yAttrs(f, titulo) {
+  const i = galeriaPrivInfo(f);
+  if (!i.puede) return '';
+  return ' tabindex="0" role="button" aria-pressed="false" aria-label="Toca para ver la foto: ' + _escAttr(titulo || 'foto') + '"';
+}
 function galeriaOverlayHtml(f) {
   const i = galeriaPrivInfo(f);
-  return '<div class="privacidad-overlay"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Rostros protegidos</span>' +
-    (i.puede ? '<button type="button" class="btn-ver-nitida" aria-label="Ver esta foto nítida unos segundos">👁 Ver nítida</button>' : '') + '</div>';
+  if (!i.priv) return '';   // sin protección: ninguna capa ni etiqueta sobre la foto
+  const soloAdmin = i.local && !(f && f.reveal);   // el visitante no podrá verla nítida: solo tú en este equipo
+  const txt = !i.puede ? '🔒 Rostros protegidos' : (soloAdmin ? '👁 Toca para ver · solo tú' : '👁 Toca para ver');
+  return '<div class="privacidad-overlay" aria-hidden="true"><span class="etiqueta-foto">' + txt + '</span></div>';
 }
 
 /* Segunda imagen de portada: banda panorámica entre la meta de campaña y “Quiénes somos” */
@@ -3922,8 +3975,8 @@ async function renderGaleriaPublica() {
   const destHtmlParts = [];
   for (let i = 0; i < dest.length; i++) {
     const f = dest[i];
-    const src = await resolveFotoSrc(f.blobId);
-    const priv = galeriaPrivClases(f), attrsPriv = galeriaPrivAttrs(f);
+    const src = await resolveFotoSrc(galeriaBlobVisible(f));
+    const priv = galeriaPrivClases(f), attrsPriv = galeriaPrivAttrs(f) + galeriaA11yAttrs(f, f.caption || '');
     const img = src
       ? `<img src="${src}" alt="${(f.caption||'').replace(/"/g,'&quot;')}">`
       : `<div class="foto-slot" style="position:absolute;inset:0;border-radius:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-2.5L20 17"/></svg><span>Foto</span></div>`;
@@ -3940,8 +3993,8 @@ async function renderGaleriaPublica() {
   for (const p of proyectos) {
     const fotosParts = [];
     for (const f of (p.fotos || [])) {
-      const src = await resolveFotoSrc(f.blobId);
-      const priv = galeriaPrivClases(f), attrsPriv = galeriaPrivAttrs(f);
+      const src = await resolveFotoSrc(galeriaBlobVisible(f));
+      const priv = galeriaPrivClases(f), attrsPriv = galeriaPrivAttrs(f) + galeriaA11yAttrs(f, f.caption || p.nombre || '');
       const img = src
         ? `<img src="${src}" alt="${(f.caption||'').replace(/"/g,'&quot;')}">`
         : `<div class="foto-slot" style="position:absolute;inset:0;border-radius:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-2.5L20 17"/></svg><span>Foto</span></div>`;
@@ -3968,6 +4021,7 @@ async function renderGaleriaPublica() {
       <div class="galeria">${destHtmlParts.join('')}</div>
     </div>
     ${proyHtml ? `<div style="margin-top:1rem"><h3 style="font-family:Fraunces,serif;font-size:1.35rem;margin:0 0 1.2rem">Visitas y proyectos</h3>${proyHtml}</div>` : ''}`;
+  galeriaPrecargarNitidas();
 }
 
 let proyPendingFiles = []; // [{ src: dataURL, privacy: bool }] temporales antes de crear proyecto
@@ -4047,7 +4101,7 @@ async function renderAdminProyectos() {
             <input type="checkbox" data-priv-foto="${p.id}" data-fi="${i}" ${f.privacy ? 'checked' : ''}> Difuminar rostros
           </label>
           <label data-rev-wrap style="display:flex;align-items:center;gap:.25rem;font-size:.7rem;font-weight:700;margin-top:.2rem;cursor:pointer;line-height:1.15;opacity:${f.privacy ? 1 : .45}">
-            <input type="checkbox" data-rev-foto="${p.id}" data-fi="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Nítida al tocar
+            <input type="checkbox" data-rev-foto="${p.id}" data-fi="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Toca para ver (publica la foto nítida)
           </label>
         </div>`);
     }
@@ -4190,7 +4244,7 @@ async function renderAdminDestacadas() {
         <input type="checkbox" data-dest-priv="${i}" ${f.privacy?'checked':''}> Rostros protegidos
       </label>
       <label style="font-size:.75rem;font-weight:700;display:flex;align-items:center;gap:.35rem;margin-top:.25rem;opacity:${f.privacy ? 1 : .45}">
-        <input type="checkbox" data-dest-rev="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Nítida al tocar
+        <input type="checkbox" data-dest-rev="${i}" ${f.reveal ? 'checked' : ''} ${f.privacy ? '' : 'disabled'}> Toca para ver (publica la foto nítida)
       </label>
     </div>`);
   }
@@ -4453,17 +4507,59 @@ const VIDEOS_DEFAULT = [
   { title: 'La visita del 2024', desc: 'Un resumen de la mañana deportiva y la entrega de regalos.', yt: '' },
   { title: 'Testimonios de voluntarios', desc: 'Ellos cuentan por qué vuelven cada diciembre.', yt: '' }
 ];
-function extractYT(idOrUrl) {
-  if (!idOrUrl) return '';
-  const s = idOrUrl.trim();
-  const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{6,})/) || s.match(/^([A-Za-z0-9_-]{6,})$/);
-  return m ? m[1] : '';
+/* ---- Conversión de enlaces de YouTube ----
+   Acepta: watch?v=ID · youtu.be/ID · /shorts/ID · /live/ID · /embed/ID · youtube-nocookie.com · código <iframe> completo · ID suelto.
+   Devuelve { id, embed, watch } o null si no es un enlace reconocible. */
+const YT_ALLOW = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+function ytParse(entrada) {
+  let s = String(entrada == null ? '' : entrada).trim();
+  if (!s) return null;
+  const mk = id => ({ id, embed: 'https://www.youtube-nocookie.com/embed/' + id, watch: 'https://www.youtube.com/watch?v=' + id });
+  // Código <iframe ...>: se toma solo su src
+  if (/<iframe/i.test(s)) {
+    const m1 = s.match(/\bsrc\s*=\s*(["'])(.*?)\1/i), m2 = s.match(/\bsrc\s*=\s*([^\s>]+)/i);
+    s = m1 ? m1[2] : (m2 ? m2[1] : '');
+    s = s.trim();
+    if (!s) return null;
+  }
+  s = s.replace(/&amp;/gi, '&');
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return mk(s);           // solo el ID
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(s) ? s : (s.indexOf('//') === 0 ? 'https:' + s : 'https://' + s)); }
+  catch (e) { return null; }
+  const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|music\.)/, '');
+  const partes = u.pathname.split('/').filter(Boolean);
+  let id = '';
+  if (host === 'youtu.be') id = partes[0] || '';
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    if (partes[0] === 'watch') id = u.searchParams.get('v') || '';
+    else if (['embed', 'shorts', 'live', 'v'].indexOf(partes[0]) >= 0) id = partes[1] || '';
+  }
+  return /^[A-Za-z0-9_-]{11}$/.test(id) ? mk(id) : null;
 }
+function extractYT(idOrUrl) { const r = ytParse(idOrUrl); return r ? r.id : ''; }
+
+/** Iframe limpio y seguro (nunca da “error de reproducción” por referrer). */
+function ytCrearIframe(parsed, titulo) {
+  const f = document.createElement('iframe');
+  f.src = parsed.embed;
+  f.title = titulo || 'Video de YouTube';
+  f.setAttribute('allow', YT_ALLOW);
+  f.setAttribute('allowfullscreen', '');
+  f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  f.setAttribute('loading', 'lazy');
+  f.setAttribute('frameborder', '0');
+  return f;
+}
+
 function loadVideos() {
-  try { return JSON.parse(nubeGet('videos_v1') || 'null') || VIDEOS_DEFAULT.map(x => ({...x})); }
-  catch { return VIDEOS_DEFAULT.map(x => ({...x})); }
+  let d = null;
+  try { d = JSON.parse(nubeGet('videos_v1') || 'null'); } catch (e) { d = null; }
+  if (!Array.isArray(d)) d = [];
+  return VIDEOS_DEFAULT.map((def, i) => ({ ...def, ...((d[i] && typeof d[i] === 'object') ? d[i] : {}) }));
 }
 function saveVideos(data) { nubeMarcarCambios(); localStorage.setItem('videos_v1', JSON.stringify(data)); }
+
 function renderVideosPublicos() {
   const data = loadVideos();
   const cards = document.querySelectorAll('#videos .video-card');
@@ -4474,13 +4570,37 @@ function renderVideosPublicos() {
     const p = card.querySelector('.info p');
     if (h3) h3.textContent = data[i].title || '';
     if (p) p.textContent = data[i].desc || '';
-    const id = extractYT(data[i].yt);
-    if (id) {
-      wrap.innerHTML = `<iframe src="https://www.youtube.com/embed/${id}" title="${(data[i].title||'').replace(/"/g,'&quot;')}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>`;
+    if (!wrap) return;
+    const yt = ytParse(data[i].yt);
+    wrap.textContent = '';
+    if (yt) {
+      wrap.appendChild(ytCrearIframe(yt, data[i].title));
     } else {
-      wrap.innerHTML = `<div class="video-placeholder">Video ${i+1}<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Reemplaza por tu iframe de YouTube</small></div>`;
+      const ph = document.createElement('div');
+      ph.className = 'video-placeholder';
+      ph.innerHTML = 'Video ' + (i + 1) + '<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Próximamente</small>';
+      wrap.appendChild(ph);
     }
   });
+}
+
+function _vidEstadoHtml(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return '<span style="color:var(--gris)">Sin video todavía.</span>';
+  const r = ytParse(t);
+  return r
+    ? '<span style="color:#1b7a3a;font-weight:800">✅ Video reconocido</span> · <a href="' + r.watch + '" target="_blank" rel="noopener">Abrir en YouTube</a>'
+    : '<span style="color:#b3261e;font-weight:800">⚠️ No reconozco este enlace.</span> Usa <code>youtu.be/…</code>, <code>watch?v=…</code>, <code>/shorts/…</code> o el código <code>&lt;iframe&gt;</code>.';
+}
+function vidActualizarAviso(extra) {
+  const el = document.getElementById('vidAvisoEstado');
+  if (!el) return;
+  let pend = false;
+  try { pend = localStorage.getItem('nube_pend_v1') === '1'; } catch (e) {}
+  el.innerHTML = (extra ? extra + ' ' : '') + (pend
+    ? '<b>Hay cambios sin publicar:</b> los visitantes todavía NO los ven.'
+    : 'No hay cambios pendientes de publicar.');
+  el.dataset.pend = pend ? '1' : '0';
 }
 function renderAdminVideos() {
   const cont = document.getElementById('adminVideosSlots');
@@ -4490,28 +4610,73 @@ function renderAdminVideos() {
     <div style="background:var(--crema);border-radius:16px;padding:1.2rem;border:1px solid rgba(45,42,38,.08)">
       <div style="font-weight:800;margin-bottom:.6rem;color:var(--verde-osc)">Video ${i+1}</div>
       <label class="f-lb">Título</label>
-      <input type="text" class="f-in" data-vid-title="${i}" value="${(v.title||'').replace(/"/g,'&quot;')}" style="margin-bottom:.5rem">
+      <input type="text" class="f-in" data-vid-title="${i}" value="${_escAttr(v.title)}" style="margin-bottom:.5rem">
       <label class="f-lb">Descripción corta</label>
-      <input type="text" class="f-in" data-vid-desc="${i}" value="${(v.desc||'').replace(/"/g,'&quot;')}" style="margin-bottom:.5rem">
-      <label class="f-lb">Enlace o ID de YouTube</label>
-      <input type="text" class="f-in" data-vid-yt="${i}" value="${(v.yt||'').replace(/"/g,'&quot;')}" placeholder="https://youtu.be/… o ID">
+      <input type="text" class="f-in" data-vid-desc="${i}" value="${_escAttr(v.desc)}" style="margin-bottom:.5rem">
+      <label class="f-lb">Enlace de YouTube (watch, youtu.be, shorts, iframe o ID)</label>
+      <input type="text" class="f-in" data-vid-yt="${i}" value="${_escAttr(v.yt)}" placeholder="https://youtu.be/… · https://www.youtube.com/watch?v=… · /shorts/… · &lt;iframe…&gt;">
+      <div data-vid-estado="${i}" style="font-size:.82rem;margin-top:.45rem">${_vidEstadoHtml(v.yt)}</div>
     </div>`).join('');
+  vidActualizarAviso();
 }
-document.getElementById('btnGuardarVideos')?.addEventListener('click', () => {
+
+/** Lee el formulario, convierte cada enlace a su URL de inserción limpia y guarda en localStorage. */
+function guardarVideosDesdeForm() {
   const data = loadVideos();
-  document.querySelectorAll('[data-vid-title]').forEach(inp => { data[+inp.dataset.vidTitle].title = inp.value.trim(); });
-  document.querySelectorAll('[data-vid-desc]').forEach(inp => { data[+inp.dataset.vidDesc].desc = inp.value.trim(); });
-  document.querySelectorAll('[data-vid-yt]').forEach(inp => { data[+inp.dataset.vidYt].yt = inp.value.trim(); });
+  const malos = [];
+  data.forEach((v, i) => {
+    const t = document.querySelector('[data-vid-title="' + i + '"]');
+    const d = document.querySelector('[data-vid-desc="' + i + '"]');
+    const y = document.querySelector('[data-vid-yt="' + i + '"]');
+    if (t) v.title = t.value.trim();
+    if (d) v.desc = d.value.trim();
+    if (y) {
+      const raw = y.value.trim(), r = ytParse(raw);
+      if (r) { v.yt = r.embed; y.value = r.embed; }          // se guarda ya convertida
+      else { v.yt = raw; if (raw) malos.push(i + 1); }       // se conserva el texto para que lo corrijas
+      const est = document.querySelector('[data-vid-estado="' + i + '"]');
+      if (est) est.innerHTML = _vidEstadoHtml(y.value);
+    }
+  });
   saveVideos(data);
   renderVideosPublicos();
-  alert('✅ Videos actualizados en la página.');
-});
-document.getElementById('btnResetVideos')?.addEventListener('click', () => {
-  if (!confirm('¿Quitar todos los embeds de YouTube?')) return;
-  saveVideos(VIDEOS_DEFAULT.map(x => ({...x})));
-  renderAdminVideos();
-  renderVideosPublicos();
-});
+  vidActualizarAviso();
+  return { data, malos };
+}
+
+(function vidInitAdmin() {
+  const cont = document.getElementById('adminVideosSlots');
+  if (cont) {
+    // Estado en vivo al pegar el enlace
+    cont.addEventListener('input', e => {
+      const y = e.target.closest ? e.target.closest('[data-vid-yt]') : null;
+      if (!y) return;
+      const est = cont.querySelector('[data-vid-estado="' + y.dataset.vidYt + '"]');
+      if (est) est.innerHTML = _vidEstadoHtml(y.value);
+    });
+    // Autoguardado local al salir de un campo: no se pierde nada aunque no pulses “Guardar”
+    cont.addEventListener('change', () => { try { guardarVideosDesdeForm(); } catch (err) { console.warn('Videos/autoguardado:', err); } });
+  }
+  document.getElementById('btnGuardarVideos')?.addEventListener('click', () => {
+    const { malos } = guardarVideosDesdeForm();
+    let msg = '✅ Videos guardados en ESTE navegador.';
+    if (malos.length) msg += '\n\n⚠️ No pude reconocer el enlace del video ' + malos.join(', ') + '. Revísalo (no se mostrará hasta corregirlo).';
+    msg += '\n\n📣 ÚLTIMO PASO: pulsa “🚀 Publicar cambios ahora” para que los visitantes vean los videos.';
+    alert(msg);
+    vidActualizarAviso('✅ Guardado.');
+  });
+  document.getElementById('btnVidIrPublicar')?.addEventListener('click', () => {
+    try { guardarVideosDesdeForm(); } catch (err) {}
+    const b = document.getElementById('nubePublicarBtn');
+    if (b) { b.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => b.click(), 350); }
+  });
+  document.getElementById('btnResetVideos')?.addEventListener('click', () => {
+    if (!confirm('¿Quitar todos los embeds de YouTube?')) return;
+    saveVideos(VIDEOS_DEFAULT.map(x => ({...x})));
+    renderAdminVideos();
+    renderVideosPublicos();
+  });
+})();
 
 // Inicializar renders públicos
 Promise.resolve()

@@ -281,19 +281,19 @@
     <div class="sec-head center reveal">
       <span class="kicker">Videos</span>
       <h2>Así lo vivimos</h2>
-      <p class="lead" style="margin-inline:auto">Mira cómo se planifica y se vive cada visita. Reemplaza los enlaces por tus videos de YouTube.</p>
+      <p class="lead" style="margin-inline:auto">Mira cómo se planifica y se vive cada visita.</p>
     </div>
     <div class="videos-grid">
       <article class="video-card reveal">
-        <div class="video-wrap"><div class="video-placeholder">Video: Planificación<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Reemplaza por tu iframe de YouTube</small></div></div>
+        <div class="video-wrap"><div class="video-placeholder">Video: Planificación<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Próximamente</small></div></div>
         <div class="info"><h3>Así planificamos la Navidad</h3><p>Conoce el proceso detrás de cada visita.</p></div>
       </article>
       <article class="video-card reveal">
-        <div class="video-wrap"><div class="video-placeholder">Video: Visita 2024<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Reemplaza por tu iframe de YouTube</small></div></div>
+        <div class="video-wrap"><div class="video-placeholder">Video: Visita 2024<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Próximamente</small></div></div>
         <div class="info"><h3>La visita del 2024</h3><p>Un resumen de la mañana deportiva y la entrega de regalos.</p></div>
       </article>
       <article class="video-card reveal">
-        <div class="video-wrap"><div class="video-placeholder">Video: Testimonios<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Reemplaza por tu iframe de YouTube</small></div></div>
+        <div class="video-wrap"><div class="video-placeholder">Video: Testimonios<br><small style="font-weight:400;text-transform:none;letter-spacing:0">Próximamente</small></div></div>
         <div class="info"><h3>Testimonios de voluntarios</h3><p>Ellos cuentan por qué vuelven cada diciembre.</p></div>
       </article>
     </div>
@@ -726,12 +726,20 @@
             <p>Pega el enlace o el ID de YouTube de cada video. Se incrustará automáticamente.</p>
           </div>
           <div class="solicitud-body">
+            <div class="vid-aviso" id="vidAviso" role="note">
+              <div class="vid-aviso-txt">
+                <strong>📣 Importante: después de guardar, pulsa “🚀 Publicar cambios ahora”</strong>
+                “Guardar videos” solo los guarda en este navegador. Para que los visitantes los vean, publica los cambios con el botón de la tarjeta azul de arriba (o con el botón de aquí).
+                <span id="vidAvisoEstado" aria-live="polite"></span>
+              </div>
+              <button class="btn btn-primary" type="button" id="btnVidIrPublicar">🚀 Publicar cambios ahora</button>
+            </div>
             <div id="adminVideosSlots" style="display:grid;gap:1.2rem"></div>
             <div style="margin-top:1.4rem;display:flex;flex-wrap:wrap;gap:.7rem">
               <button class="btn btn-primary" type="button" id="btnGuardarVideos">💾 Guardar videos</button>
               <button class="btn btn-ghost" type="button" id="btnResetVideos">↺ Limpiar embeds</button>
             </div>
-            <p style="font-size:.82rem;color:var(--gris);margin-top:1rem;background:rgba(27,154,170,.08);border-radius:12px;padding:.9rem 1rem">💡 Acepta enlaces como <code>https://www.youtube.com/watch?v=XXXX</code>, <code>https://youtu.be/XXXX</code> o solo el ID.<br>
+            <p style="font-size:.82rem;color:var(--gris);margin-top:1rem;background:rgba(27,154,170,.08);border-radius:12px;padding:.9rem 1rem">💡 Acepta <code>https://www.youtube.com/watch?v=XXXX</code>, <code>https://youtu.be/XXXX</code>, <code>https://www.youtube.com/shorts/XXXX</code>, el código <code>&lt;iframe&gt;</code> completo o solo el ID. Se convierten solos a la URL de inserción limpia.<br>
             <b>Nota:</b> Los videos se guardan en este navegador. Para que los vean los visitantes, pulsa <b>☁️ Publicar cambios ahora</b> (tarjeta azul, arriba del panel).</p>
           </div>
         </div>
