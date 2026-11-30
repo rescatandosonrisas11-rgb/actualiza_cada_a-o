@@ -1,4 +1,77 @@
 /* ============================================================
+   PESTAÑAS DEL PANEL ADMIN (autónomo y a prueba de fallos)
+   - Delegación de eventos en document: funciona aunque los botones
+     se vuelvan a dibujar y NO depende de que el resto del script
+     haya cargado sin errores.
+   - Marca el botón activo y muestra solo su panel (con !important,
+     para que ninguna regla de styles.css lo pise).
+   ============================================================ */
+(function pestanasAdmin() {
+  'use strict';
+  function mostrarPestana(btn) {
+    const id = btn && btn.getAttribute('data-tab');
+    const panel = id && document.getElementById(id);
+    if (!panel) return;
+
+    // 1) Botones: solo el pulsado queda activo
+    document.querySelectorAll('.admin-tab').forEach(function (b) {
+      const on = (b === btn);
+      b.classList.toggle('active', on);
+      b.classList.toggle('btn-primary', on);
+      b.classList.toggle('btn-ghost', !on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+
+    // 2) Paneles: oculta todos y muestra el elegido
+    document.querySelectorAll('.admin-panel').forEach(function (p) {
+      const on = (p === panel);
+      p.classList.toggle('active', on);
+      p.hidden = !on;
+      p.style.setProperty('display', on ? 'block' : 'none', 'important');
+    });
+
+    // 3) Refrescos propios de cada sección (un fallo aquí no rompe el cambio de pestaña)
+    function seguro(fn) { try { fn(); } catch (e) { console.warn('Pestaña ' + id + ':', e); } }
+    if (id === 'tab-galeria'      && typeof renderAdminGaleria === 'function') seguro(renderAdminGaleria);
+    if (id === 'tab-videos'       && typeof renderAdminVideos  === 'function') seguro(renderAdminVideos);
+    if (id === 'tab-musica'       && typeof renderListaAudios  === 'function') seguro(renderListaAudios);
+    if (id === 'tab-estadisticas' && typeof KPI !== 'undefined' && KPI && typeof KPI.cargarEstadisticas === 'function') seguro(function () { KPI.cargarEstadisticas(); });
+
+    // 4) Lleva suavemente la vista al inicio de la sección elegida
+    seguro(function () {
+      const barra = btn.closest('.admin-tabs') || btn;
+      const y = barra.getBoundingClientRect().top + window.pageYOffset - 70;
+      if (Math.abs(window.pageYOffset - y) > 8) window.scrollTo({ top: Math.max(y, 0), behavior: 'smooth' });
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    const btn = e.target.closest ? e.target.closest('.admin-tab') : null;
+    if (!btn) return;
+    e.preventDefault();
+    mostrarPestana(btn);
+  });
+
+  // Estado inicial coherente: la pestaña marcada como activa (o la primera) y su panel
+  function inicial() {
+    const act = document.querySelector('.admin-tab.active') || document.querySelector('.admin-tab');
+    if (!act) return;
+    const id = act.getAttribute('data-tab');
+    document.querySelectorAll('.admin-panel').forEach(function (p) {
+      const on = (p.id === id);
+      p.classList.toggle('active', on);
+      p.hidden = !on;
+      p.style.setProperty('display', on ? 'block' : 'none', 'important');
+    });
+    document.querySelectorAll('.admin-tab').forEach(function (b) {
+      b.setAttribute('aria-selected', b === act ? 'true' : 'false');
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inicial);
+  else inicial();
+})();
+
+/* ============================================================
    MENÚ MÓVIL
    ============================================================ */
 const menuBtn = document.querySelector('.menu-btn');
@@ -835,24 +908,7 @@ document.querySelectorAll('a[href="#admin"]').forEach(link => {
   });
 });
 
-// Pestañas del panel admin
-document.querySelectorAll('.admin-tab').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.admin-tab').forEach(b => {
-      b.classList.remove('active', 'btn-primary');
-      b.classList.add('btn-ghost');
-    });
-    btn.classList.add('active', 'btn-primary');
-    btn.classList.remove('btn-ghost');
-    document.querySelectorAll('.admin-panel').forEach(p => p.style.display = 'none');
-    const panel = document.getElementById(btn.dataset.tab);
-    if (panel) panel.style.display = 'block';
-    if (btn.dataset.tab === 'tab-galeria' && typeof renderAdminGaleria === 'function') renderAdminGaleria();
-    if (btn.dataset.tab === 'tab-videos' && typeof renderAdminVideos === 'function') renderAdminVideos();
-    if (btn.dataset.tab === 'tab-musica' && typeof renderListaAudios === 'function') renderListaAudios();
-    if (btn.dataset.tab === 'tab-estadisticas') KPI.cargarEstadisticas();
-  });
-});
+// Pestañas del panel admin: ver bloque «PESTAÑAS DEL PANEL ADMIN» al inicio de este archivo.
 
 // Generador de certificados digitales
 /* Textos distintos: certificado formal vs reconocimiento honorífico */
