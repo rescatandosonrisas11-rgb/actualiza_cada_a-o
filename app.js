@@ -81,14 +81,14 @@ const ORG = "Hermandad para la Vida — Rescatando una Sonrisa";
 const CUENTA = "Aho. 2201925043 Henry Rubio Bco. Pichincha";
 const FRASE = '"Compartir una sonrisa es una combinación de bondad y sabiduría." (Burgess Meredith)';
 const CORREO_ORG = "rescatandosonrisas11@gmail.com";
-const CLAVE_ADMIN = "sonrisa2025";   // <-- Cambia esta clave si quieres
+// La clave de administrador NO está en este archivo en texto plano: el acceso se valida localmente comparando su huella SHA-256 (ver «Protección por clave»).
 
 /* ============================================================
    PUBLICAR EN LA NUBE (Google Apps Script + Drive)
    Lo que subes en el panel lo ven TODOS los visitantes, pero solo cuando TÚ pulsas “Publicar”.
    Publicar nunca borra nada sin avisarte, y siempre queda una copia anterior para deshacer.
    ============================================================ */
-const NUBE_URL = "https://script.google.com/macros/s/AKfycbxGw8P7sOfUUG2Te07jjYSR4HZpgwtl13Pl_PL5F6fJxphZhsZ2I-6adnscWLpV3mBF/exec";   // ← URL de tu Apps Script (termina en /exec). Ver tarjeta ☁️ del panel.
+const NUBE_URL = "https://script.google.com/macros/s/AKfycbyggVzSx8jcpyYJcrJfa2YC0UazvHE6aFh4pe2M033JH7sdbvGKmwFj_HWdFilzpfsxe/exec";   // ← URL de tu Apps Script (termina en /exec). Ver tarjeta ☁️ del panel.
 const NUBE_CLAVES = ['hero_img_v1', 'hero2_img_v1', 'destacadas_v1', 'proyectos_meta_v2', 'videos_v1', 'audios_url_v1', 'aliados_publicos_v1', 'meta_campana_2026'];
 const NUBE = { datos: null, actualizado: null, estado: 'sin-url', error: '', cargando: null, promptHecho: false };
 const NUBE_MAX_AUDIO = 9 * 1024 * 1024;
@@ -97,6 +97,33 @@ const _NUBE_ROT = { hero: 'Imagen de portada', fotos: 'Fotos', videos: 'Videos',
 function nubeUrl() {
   if (NUBE_URL) return NUBE_URL;
   try { return localStorage.getItem('nube_url_v1') || ''; } catch (e) { return ''; }
+}
+
+/* ---------- Transporte CORS-seguro hacia Apps Script ----------
+   · POST: cuerpo JSON como text/plain (petición "simple", sin preflight). Nunca application/json.
+   · GET de respaldo: solo para verificarClave y estadisticas, por si un navegador bloquea la redirección del POST. */
+async function _nubeFetchPost(obj, signal) {
+  const r = await fetch(nubeUrl(), {
+    method: 'POST', redirect: 'follow', credentials: 'omit', signal,
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(obj)
+  });
+  return r.json();
+}
+async function _nubeFetchGet(params, signal) {
+  const u = nubeUrl(), q = new URLSearchParams(params); q.set('t', Date.now());
+  const r = await fetch(u + (u.indexOf('?') >= 0 ? '&' : '?') + q.toString(), { redirect: 'follow', credentials: 'omit', signal });
+  return r.json();
+}
+/** POST y, solo para acciones con respaldo GET, reintento por GET si el POST falla por red/CORS (TypeError). */
+async function _nubeEnviar(obj, signal) {
+  try { return await _nubeFetchPost(obj, signal); }
+  catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    if (obj.accion === 'verificarClave') return _nubeFetchGet({ accion: 'verificarClave', clave: obj.clave }, signal);
+    if (obj.accion === 'estadisticas') return _nubeFetchGet({ accion: 'estadisticas', token: obj.token }, signal);
+    throw e;
+  }
 }
 
 /** Igual que localStorage.getItem, pero los visitantes (no administradores) reciben lo publicado en la nube. */
@@ -122,7 +149,7 @@ async function _nubeLeerNube() {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const t = ctl ? setTimeout(() => ctl.abort(), 20000) : null;
   try {
-    const r = await fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+    const r = await fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now(), { signal: ctl ? ctl.signal : undefined });   // GET simple: sin cabeceras personalizadas (evita preflight OPTIONS)
     const j = await r.json();
     if (!j || !j.ok) throw new Error((j && j.error) || 'Respuesta inválida');
     return j;
@@ -177,9 +204,16 @@ function _nubeGuardarMapa(m) { try { localStorage.setItem('nube_mapa_v1', JSON.s
 function nubeUrlFoto(id) { return 'https://lh3.googleusercontent.com/d/' + id + '=w1600'; }
 function nubeUrlAudio(id) { return 'https://drive.google.com/uc?export=download&id=' + id; }
 
-async function _nubePost(obj) {
-  const r = await fetch(nubeUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ clave: CLAVE_ADMIN, ...obj }) });
-  const j = await r.json();
+async function _nubePost(obj, _reintento) {
+  // El panel se abre con la validación local; el servidor (Apps Script) pide además su propio permiso para publicar/leer estadísticas.
+  const token = await nubeAsegurarToken();
+  if (!token) throw new Error('El panel está abierto, pero el servidor (Apps Script) no entregó el permiso para esta acción. Cierra sesión, vuelve a entrar y repite la acción. Si sigue igual, revisa que la propiedad CLAVE_ADMIN de tu Apps Script coincida con la clave del panel.');
+  const j = await _nubeEnviar({ token, ...obj });
+  if (j && j.codigo === 'SESION') {
+    _borrarTokenServidor();
+    if (!_reintento && _claveMem) return _nubePost(obj, true);   // renueva el permiso en silencio y repite una sola vez
+    throw new Error('El permiso del servidor venció. Cierra sesión, vuelve a entrar y repite la acción.');
+  }
   if (!j || !j.ok) throw new Error((j && j.error) || 'Respuesta inválida del servidor');
   return j;
 }
@@ -260,6 +294,7 @@ function _nubeCancelada(msg) { const e = new Error(msg || 'Publicación cancelad
 /* ---------- Publicación (solo administrador) ---------- */
 async function nubePublicar(say) {
   if (!nubeUrl()) throw new Error('Primero pega la URL de tu Apps Script y pulsa “Guardar URL”.');
+  if (!estaDesbloqueado()) throw new Error('Tu sesión de administrador venció. Vuelve a entrar con tu clave.');
   const prog = { n: 0, say: say || (() => {}), faltan: [] };
   const mapa = _nubeMapa();
   const datos = {};
@@ -460,7 +495,8 @@ function nubeImgRegalo() {
 function nubeArreglarImagenesRotas() {
   const fix = (im) => { if (im && /regalo-navidad\.png/.test(im.getAttribute('src') || '') && !im.dataset.arreglada) { im.dataset.arreglada = '1'; im.src = nubeImgRegalo(); } };
   document.addEventListener('error', (e) => { if (e.target && e.target.tagName === 'IMG') fix(e.target); }, true);
-  document.querySelectorAll('img[src*="regalo-navidad"]').forEach(im => { if (im.complete && im.naturalWidth === 0) fix(im); });
+  // Se sustituye de inmediato (sin esperar al error de carga) para no depender del archivo img/regalo-navidad.png.
+  document.querySelectorAll('img[src*="regalo-navidad"]').forEach(im => fix(im));
 }
 
 
@@ -493,13 +529,126 @@ ${ORG}
 Voluntarios por una Navidad más humana`;
 }
 
-/* ---------- Protección por clave ---------- */
+/* ---------- Protección por clave (validación LOCAL con Web Crypto, SHA-256) ---------- */
+// Solo se guarda la huella SHA-256 de la clave; la clave en sí no aparece en ningún archivo.
+const ADMIN_HASH_SHA256 = 'ceda34bc8e67f93db408b1e41e4730c40e3316aa8e0fdf57dcc817022267dec8';
+const ADMIN_SESION_KEY = 'admin_local_v1';                    // sesión local (sessionStorage): momento de vencimiento
+const ADMIN_TOKEN_KEY = 'admin_token_v1', ADMIN_EXP_KEY = 'admin_exp_v1';   // permiso del servidor (opcional, en segundo plano)
+const ADMIN_VIGENCIA_MS = 2 * 60 * 60 * 1000;               // la sesión dura 2 horas
+const LOGIN_MAX_INTENTOS = 3;                                // 3 fallos seguidos…
+const LOGIN_BLOQUEO_MS = 2 * 60 * 1000;                      // …bloquean el formulario 2 minutos
+const LOGIN_ESTADO_KEY = 'admin_login_estado_v1';
+let _adminTimer = null;
+let _claveMem = '';          // solo en memoria (nunca se guarda): permite renovar el permiso del servidor mientras la pestaña siga abierta
+let _tokenPend = null;
+let _loginEstadoMem = { fallos: 0, hasta: 0 };
+
+/** SHA-256 en hexadecimal con Web Crypto. */
+async function sha256Hex(texto) {
+  if (!window.crypto || !crypto.subtle) throw new Error('Web Crypto no disponible');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function _iguales(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+/* Control de intentos (se recuerda aunque se recargue la página) */
+function loginEstado() {
+  try {
+    const e = JSON.parse(localStorage.getItem(LOGIN_ESTADO_KEY) || 'null');
+    if (e && typeof e.fallos === 'number' && typeof e.hasta === 'number') return e;
+  } catch (err) {}
+  return _loginEstadoMem;
+}
+function loginGuardar(e) {
+  _loginEstadoMem = e;
+  try { localStorage.setItem(LOGIN_ESTADO_KEY, JSON.stringify(e)); } catch (err) {}
+}
+function loginReset() {
+  _loginEstadoMem = { fallos: 0, hasta: 0 };
+  try { localStorage.removeItem(LOGIN_ESTADO_KEY); } catch (err) {}
+}
+function loginBloqueoRestanteMs() {
+  const e = loginEstado();
+  if (e.hasta > Date.now()) return e.hasta - Date.now();
+  if (e.hasta && e.hasta <= Date.now()) loginReset();         // el bloqueo ya terminó: se empieza de cero
+  return 0;
+}
+
+/* Sesión local */
+function iniciarSesionLocal() {
+  try {
+    sessionStorage.setItem(ADMIN_SESION_KEY, String(Date.now() + ADMIN_VIGENCIA_MS));
+    sessionStorage.setItem('admin_unlocked', '1');
+  } catch (e) {}
+}
 function estaDesbloqueado() {
-  return sessionStorage.getItem('admin_unlocked') === '1';
+  try { return Number(sessionStorage.getItem(ADMIN_SESION_KEY) || 0) > Date.now(); } catch (e) { return false; }
+}
+/** Permiso emitido por el servidor (solo se usa para publicar y leer estadísticas). */
+function adminToken() {
+  try {
+    const t = sessionStorage.getItem(ADMIN_TOKEN_KEY), exp = Number(sessionStorage.getItem(ADMIN_EXP_KEY) || 0);
+    if (t && exp > Date.now()) return t;
+  } catch (e) {}
+  return '';
+}
+function _borrarTokenServidor() { try { sessionStorage.removeItem(ADMIN_TOKEN_KEY); sessionStorage.removeItem(ADMIN_EXP_KEY); } catch (e) {} }
+function _borrarSesionLocal() { try { sessionStorage.removeItem(ADMIN_SESION_KEY); sessionStorage.removeItem('admin_unlocked'); } catch (e) {} _borrarTokenServidor(); }
+
+/** Pide al servidor su permiso en SEGUNDO PLANO. Nunca bloquea ni cancela el acceso local. */
+function nubeObtenerToken(clave) {
+  const url = nubeUrl();
+  if (!url || !clave) return Promise.resolve(false);
+  if (_tokenPend) return _tokenPend;
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
+  _tokenPend = (async () => {
+    try {
+      const j = await _nubeEnviar({ accion: 'verificarClave', clave }, ctl.signal);
+      if (j && j.ok && j.token) {
+        const vig = Number(j.vigenciaMs) > 0 ? Number(j.vigenciaMs) : 2 * 60 * 60 * 1000;
+        sessionStorage.setItem(ADMIN_TOKEN_KEY, j.token);
+        sessionStorage.setItem(ADMIN_EXP_KEY, String(Date.now() + vig - 30000));   // margen de 30 s
+        return true;
+      }
+    } catch (e) { /* sin red o servidor caído: el panel local sigue funcionando */ }
+    return false;
+  })().finally(() => { clearTimeout(to); _tokenPend = null; });
+  return _tokenPend;
+}
+async function nubeAsegurarToken() {
+  if (!estaDesbloqueado()) return '';
+  const t = adminToken();
+  if (t) return t;
+  if (_claveMem) await nubeObtenerToken(_claveMem);
+  return adminToken();
+}
+
+function programarVencimiento() {
+  clearTimeout(_adminTimer);
+  let ms = 0; try { ms = Number(sessionStorage.getItem(ADMIN_SESION_KEY) || 0) - Date.now(); } catch (e) {}
+  if (ms > 0) _adminTimer = setTimeout(() => {
+    if (!estaDesbloqueado()) cerrarSesionAdmin('🔒 Tu sesión de administrador venció. Vuelve a entrar con tu clave.');
+  }, Math.min(ms + 500, 2147000000));
+}
+function cerrarSesionAdmin(aviso, avisarServidor) {
+  const tok = adminToken(), url = nubeUrl();
+  if (avisarServidor && tok && url) {
+    try { fetch(url, { method: 'POST', mode: 'no-cors', redirect: 'follow', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion: 'cerrarSesion', token: tok }) }).catch(() => {}); } catch (e) {}
+  }
+  _borrarSesionLocal();
+  _claveMem = '';
+  clearTimeout(_adminTimer);
+  const sec = document.getElementById('admin'); if (sec) sec.style.display = 'none';
+  document.getElementById('generadorContenido')?.classList.remove('desbloqueado');
+  if (aviso) alert(aviso);
 }
 
 function desbloquearGenerador() {
-  sessionStorage.setItem('admin_unlocked', '1');
+  programarVencimiento();
   const adminSec = document.getElementById('admin');
   if (adminSec) adminSec.style.display = 'block';
   const cont = document.getElementById('generadorContenido');
@@ -525,6 +674,31 @@ actualizarBarrasPresupuesto();
   }, 100);
 }
 
+let _bloqueoTimer = null;
+function aplicarBloqueoUI() {
+  const input = document.getElementById('inputClave');
+  const error = document.getElementById('modalError');
+  const btn = document.getElementById('btnValidarClave');
+  clearInterval(_bloqueoTimer);
+  const pintar = () => {
+    const ms = loginBloqueoRestanteMs();
+    if (ms > 0) {
+      const seg = Math.ceil(ms / 1000);
+      error.textContent = '🔒 Demasiados intentos fallidos. Formulario bloqueado: espera ' + Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0') + ' min.';
+      error.style.display = 'block';
+      if (input) { input.disabled = true; input.value = ''; }
+      if (btn) btn.disabled = true;
+      return true;
+    }
+    clearInterval(_bloqueoTimer);
+    if (input) input.disabled = false;
+    if (btn) btn.disabled = false;
+    error.style.display = 'none';
+    return false;
+  };
+  if (pintar()) _bloqueoTimer = setInterval(pintar, 1000);
+}
+
 function mostrarModalClave() {
   const modal = document.getElementById('modalClave');
   const input = document.getElementById('inputClave');
@@ -532,27 +706,60 @@ function mostrarModalClave() {
   error.style.display = 'none';
   input.value = '';
   modal.classList.add('open');
-  setTimeout(() => input.focus(), 100);
+  aplicarBloqueoUI();
+  setTimeout(() => { if (!input.disabled) input.focus(); }, 100);
 }
 
 function cerrarModalClave() {
   document.getElementById('modalClave').classList.remove('open');
+  const input = document.getElementById('inputClave'); if (input) input.value = '';
 }
 
-function validarClave() {
+let _validandoClave = false;
+async function validarClave() {
+  if (_validandoClave) return;
   const input = document.getElementById('inputClave');
   const error = document.getElementById('modalError');
-  if (input.value.trim() === CLAVE_ADMIN) {
-    cerrarModalClave();
-    desbloquearGenerador();
-  } else {
-    error.style.display = 'block';
+  const btn = document.getElementById('btnValidarClave');
+  const msg = (t) => { error.textContent = t; error.style.display = 'block'; };
+  if (loginBloqueoRestanteMs() > 0) { aplicarBloqueoUI(); return; }
+  const clave = input.value.trim();
+  if (!clave) { msg('Escribe la clave del equipo.'); input.focus(); return; }
+  _validandoClave = true;
+  if (btn) btn.disabled = true;
+  try {
+    let huella;
+    try { huella = await sha256Hex(clave); }
+    catch (e) { input.value = ''; msg('Tu navegador no permite la validación segura aquí. Abre el sitio con https:// o desde localhost.'); return; }
     input.value = '';
-    input.focus();
+    if (_iguales(huella, ADMIN_HASH_SHA256)) {
+      loginReset();
+      iniciarSesionLocal();                    // sesión de administrador inmediata, sin esperar a la red
+      error.style.display = 'none';
+      cerrarModalClave();
+      desbloquearGenerador();
+      _claveMem = clave;
+      nubeObtenerToken(clave);                 // en segundo plano: permiso del servidor para publicar / estadísticas
+    } else {
+      const e = loginEstado();
+      const fallos = (e.fallos || 0) + 1;
+      if (fallos >= LOGIN_MAX_INTENTOS) {
+        loginGuardar({ fallos: 0, hasta: Date.now() + LOGIN_BLOQUEO_MS });
+        aplicarBloqueoUI();
+      } else {
+        loginGuardar({ fallos, hasta: 0 });
+        msg('Clave incorrecta. Te quedan ' + (LOGIN_MAX_INTENTOS - fallos) + ' intento(s).');
+        input.focus();
+      }
+    }
+  } finally {
+    _validandoClave = false;
+    if (btn && loginBloqueoRestanteMs() <= 0) btn.disabled = false;
   }
 }
 
 // Eventos del modal
+document.getElementById('btnCerrarSesion')?.addEventListener('click', () => { cerrarSesionAdmin('', true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 document.getElementById('btnValidarClave')?.addEventListener('click', validarClave);
 document.getElementById('btnCerrarModal')?.addEventListener('click', cerrarModalClave);
 document.getElementById('inputClave')?.addEventListener('keypress', (e) => {
@@ -562,7 +769,8 @@ document.getElementById('modalClave')?.addEventListener('click', (e) => {
   if (e.target.id === 'modalClave') cerrarModalClave();
 });
 
-// Si ya está desbloqueado en esta sesión, mostrar el panel
+// Si ya está desbloqueado en esta sesión (token vigente), mostrar el panel
+if (!estaDesbloqueado()) _borrarSesionLocal();
 if (estaDesbloqueado()) {
   desbloquearGenerador();
 }
@@ -598,6 +806,7 @@ document.querySelectorAll('.admin-tab').forEach(btn => {
     if (btn.dataset.tab === 'tab-galeria' && typeof renderAdminGaleria === 'function') renderAdminGaleria();
     if (btn.dataset.tab === 'tab-videos' && typeof renderAdminVideos === 'function') renderAdminVideos();
     if (btn.dataset.tab === 'tab-musica' && typeof renderListaAudios === 'function') renderListaAudios();
+    if (btn.dataset.tab === 'tab-estadisticas') KPI.cargarEstadisticas();
   });
 });
 
@@ -4846,11 +5055,184 @@ document.getElementById('btnWAForm')?.addEventListener('click', () => {
   }
 })();
 
+/* ============================================================
+   KPI ANÓNIMOS + PESTAÑA «ESTADÍSTICAS»
+   Sin cookies, sin localStorage, sin IP ni datos personales: el ID de visita es un texto
+   aleatorio que vive solo en memoria y desaparece al cerrar la pestaña.
+   No mide a quien envía «No rastrear» ni al administrador con sesión abierta.
+   ============================================================ */
+const KPI = (() => {
+  const SECS = [['hero', 'inicio'], ['nosotros', 'nosotros'], ['trayectoria', 'trayectoria'], ['transparencia', 'transparencia'], ['galeria', 'galeria'], ['videos', 'videos'], ['aliados', 'aliados']];
+  const ETIQ_CLICS = {
+    auspiciar: 'Auspiciar', colaborar: 'Colaborar', contacto: 'Contacto', transparencia: 'Ver transparencia',
+    whatsapp: 'WhatsApp', correo: 'Correo', informe2025: 'Informe 2025 (PDF)', propuesta: 'Propuesta para empresas (PDF)',
+    wa_form: 'Formulario → WhatsApp', wa_derechos: 'Derechos → WhatsApp'
+  };
+  const MAX_ENVIOS = 40;
+  const st = { id: '', total: 0, sec: SECS.map(() => 0), scroll: 0, clics: {}, sucio: false, marca: 0, envios: 0, ref: 'directo', iniciado: false };
+
+  /* ---------- Medición ---------- */
+  function aleatorio(n) {
+    const a = new Uint8Array(n); crypto.getRandomValues(a);
+    return Array.from(a, b => (b % 36).toString(36)).join('');
+  }
+  function permitido() {
+    if (!nubeUrl()) return false;
+    const dnt = navigator.doNotTrack || window.doNotTrack;
+    if (dnt === '1' || dnt === 'yes') return false;
+    if (estaDesbloqueado()) return false;
+    return true;
+  }
+  function leerRef() {
+    const tomar = (q) => { try { return new URLSearchParams(q).get('ref') || ''; } catch (e) { return ''; } };
+    let r = tomar(location.search);
+    if (!r && document.referrer && document.referrer.indexOf('?') >= 0) r = tomar(document.referrer.slice(document.referrer.indexOf('?')));
+    r = String(r).replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 40);
+    return r || 'directo';
+  }
+  function dispositivo() {
+    const ua = /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(navigator.userAgent || '');
+    const tactil = !!(window.matchMedia && matchMedia('(pointer:coarse)').matches && Math.min(screen.width, screen.height) < 820);
+    return (ua || tactil) ? 'movil' : 'escritorio';
+  }
+  function medirScroll() {
+    const de = document.documentElement;
+    const alto = Math.max(de.scrollHeight, document.body ? document.body.scrollHeight : 0);
+    const pos = (window.scrollY || de.scrollTop || 0) + window.innerHeight;
+    const pct = alto > 0 ? pos * 100 / alto : 0;
+    const b = pct >= 98 ? 100 : pct >= 75 ? 75 : pct >= 50 ? 50 : pct >= 25 ? 25 : 0;
+    if (b > st.scroll) { st.scroll = b; st.sucio = true; }
+  }
+  function tick() {
+    const ahora = Date.now(), dt = Math.min(2000, ahora - st.marca) / 1000;
+    st.marca = ahora;
+    if (document.visibilityState !== 'visible') return;
+    st.total += dt;
+    const y = window.innerHeight * 0.4;
+    for (let i = 0; i < SECS.length; i++) {
+      const el = document.getElementById(SECS[i][1]); if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.top <= y && r.bottom > y) { st.sec[i] += dt; break; }
+    }
+    st.sucio = true;
+    medirScroll();
+  }
+  function claveClic(el) {
+    const id = el.id || '', href = el.getAttribute('href') || '';
+    if (id === 'btnDescargarInforme2025') return 'informe2025';
+    if (id === 'btnPropuesta') return 'propuesta';
+    if (id === 'btnWAForm') return 'wa_form';
+    if (id === 'btnWADerechos') return 'wa_derechos';
+    if (/^https?:\/\/wa\.me\//i.test(href)) return 'whatsapp';
+    if (/^mailto:/i.test(href)) return 'correo';
+    const esBoton = el.classList.contains('btn') || el.classList.contains('cta-aliado') || !!el.closest('.cinta, .hero-acciones');
+    if (esBoton) {
+      if (href === '#auspicia') return 'auspiciar';
+      if (href === '#colaborar') return 'colaborar';
+      if (href === '#contacto') return 'contacto';
+      if (href === '#transparencia') return 'transparencia';
+    }
+    return '';
+  }
+  function enviar() {
+    if (!st.sucio || st.total < 1 || st.envios >= MAX_ENVIOS || !permitido()) return;
+    st.sucio = false; st.envios++;
+    const url = nubeUrl();
+    const cuerpo = JSON.stringify({ accion: 'kpi', id: st.id, d: dispositivo(), ref: st.ref, t: Math.round(st.total), s: st.scroll, sec: st.sec.map(Math.round), c: st.clics });
+    try {
+      if (typeof fetch === 'function') {
+        fetch(url, { method: 'POST', mode: 'no-cors', redirect: 'follow', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: cuerpo }).catch(() => {});
+        return;
+      }
+    } catch (e) {}
+    try { if (navigator.sendBeacon) navigator.sendBeacon(url, new Blob([cuerpo], { type: 'text/plain;charset=UTF-8' })); } catch (e) {}
+  }
+  function iniciar() {
+    if (st.iniciado) return; st.iniciado = true;
+    document.getElementById('kpiRefrescar')?.addEventListener('click', cargarEstadisticas);
+    st.id = aleatorio(16); st.ref = leerRef(); st.marca = Date.now();
+    document.addEventListener('click', (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('a,button') : null;
+      if (!el) return;
+      const k = claveClic(el); if (!k) return;
+      st.clics[k] = Math.min(99, (st.clics[k] || 0) + 1); st.sucio = true;
+    }, true);
+    window.addEventListener('scroll', medirScroll, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') enviar(); else st.marca = Date.now(); });
+    window.addEventListener('pagehide', enviar);
+    setInterval(tick, 1000);
+    setTimeout(enviar, 20000); setTimeout(enviar, 120000);
+  }
+
+  /* ---------- Pestaña «Estadísticas» ---------- */
+  const fmtTiempo = (s) => s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s';
+  const num = (v) => { const n = Number(v); return isFinite(n) ? n : 0; };
+  const fila = (nombre, pct, texto, color) =>
+    '<div class="kpi-fila"><b>' + esc(nombre) + '</b><div class="kpi-pista ' + (color || '') + '"><i style="width:' + Math.max(0, Math.min(100, num(pct))) + '%"></i></div><span>' + esc(texto) + '</span></div>';
+
+  function renderizar(d) {
+    const cont = document.getElementById('kpiContenido'); if (!cont) return;
+    const hoja = document.getElementById('kpiHoja');
+    if (hoja) { if (d.hoja && /^https:\/\/docs\.google\.com\//.test(d.hoja)) { hoja.href = d.hoja; hoja.style.display = ''; } else hoja.style.display = 'none'; }
+    const n = num(d.visitas);
+    if (!n) {
+      cont.innerHTML = '<div class="kpi-vacio"><b>Aún no hay visitas registradas.</b><br>Las métricas aparecen cuando alguien abre la página. Tus propias visitas como administrador no se cuentan.</div>';
+      return;
+    }
+    const sc = d.scroll || {}, tot = n;
+    const alcanza = (m) => Math.round((['25', '50', '75', '100'].filter(k => num(k) >= m).reduce((a, k) => a + num(sc[k]), 0)) * 100 / tot);
+    const secs = d.secciones || [], maxSec = Math.max(1, ...secs.map(x => num(x.promedioSeg)));
+    const clics = d.clics || {}, listaClics = Object.keys(ETIQ_CLICS).filter(k => num(clics[k]) > 0).sort((a, b) => num(clics[b]) - num(clics[a]));
+    const maxClic = Math.max(1, ...listaClics.map(k => num(clics[k])));
+    const refs = d.refs || [], maxRef = Math.max(1, ...refs.map(r => num(r.visitas)));
+    const dias = d.dias || [], maxDia = Math.max(1, ...dias.map(x => num(x.visitas)));
+
+    cont.innerHTML =
+      '<div class="kpi-grid">' +
+        '<div class="kpi-tile"><div class="num">' + n + '</div><span class="lbl">Visitas registradas</span></div>' +
+        '<div class="kpi-tile"><div class="num">' + esc(fmtTiempo(num(d.tiempoProm))) + '</div><span class="lbl">Tiempo promedio en la página</span></div>' +
+        '<div class="kpi-tile"><div class="num">' + num(d.pctMas60s) + '%</div><span class="lbl">Se quedan más de 1 minuto</span></div>' +
+        '<div class="kpi-tile"><div class="num">' + num(d.pctScroll75) + '%</div><span class="lbl">Llegan al 75% de la página</span></div>' +
+      '</div>' +
+      '<div class="kpi-cards">' +
+        '<article class="informe-card"><h3>Dispositivo</h3><p>Desde dónde nos visitan.</p>' +
+          fila('Móvil', d.pctMovil, num(d.pctMovil) + '%', '') + fila('Escritorio', d.pctEscritorio, num(d.pctEscritorio) + '%', 'dorado') +
+          '<p class="kpi-nota">Salen en menos de 10 s: <b>' + num(d.pctRebote) + '%</b></p></article>' +
+        '<article class="informe-card"><h3>Hasta dónde bajan</h3><p>Visitas que llegaron al menos hasta…</p>' +
+          [25, 50, 75, 100].map(m => fila(m + '% de la página', alcanza(m), alcanza(m) + '%', m >= 75 ? 'rojo' : '')).join('') + '</article>' +
+        '<article class="informe-card"><h3>Tiempo por sección</h3><p>Segundos promedio y % de visitas que se detienen al menos 3 s.</p>' +
+          secs.map(x => fila(x.nombre, num(x.promedioSeg) * 100 / maxSec, num(x.promedioSeg) + ' s · ' + num(x.alcancePct) + '%', '')).join('') + '</article>' +
+        '<article class="informe-card"><h3>Clics en botones clave</h3><p>Veces que se pulsó cada uno.</p>' +
+          (listaClics.length ? listaClics.map(k => fila(ETIQ_CLICS[k], num(clics[k]) * 100 / maxClic, String(num(clics[k])), 'dorado')).join('') : '<p class="kpi-nota">Todavía no hay clics registrados.</p>') + '</article>' +
+        '<article class="informe-card"><h3>Origen del enlace (?ref=)</h3><p>Usa por ejemplo <code>?ref=whatsapp</code> o <code>?ref=carta-empresa</code>.</p>' +
+          refs.map(r => fila(r.ref, num(r.visitas) * 100 / maxRef, String(num(r.visitas)), '')).join('') + '</article>' +
+        '<article class="informe-card"><h3>Visitas por día</h3><p>Últimos 14 días.</p><div class="kpi-dias">' +
+          dias.map(x => '<div title="' + esc(x.dia) + ': ' + num(x.visitas) + '"><span>' + num(x.visitas) + '</span><i style="height:' + Math.round(num(x.visitas) * 100 / maxDia) + '%"></i></div>').join('') +
+        '</div></article>' +
+      '</div>';
+  }
+
+  async function cargarEstadisticas() {
+    const est = document.getElementById('kpiEstado'); if (!est) return;
+    if (!nubeUrl()) { est.textContent = '⚪ Conecta primero la nube (URL del Apps Script).'; return; }
+    est.textContent = '⏳ Cargando…';
+    try {
+      const d = await _nubePost({ accion: 'estadisticas' });
+      renderizar(d);
+      est.textContent = '🟢 Actualizado ' + new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }) + ' · ' + num(d.visitas) + ' visitas';
+    } catch (e) {
+      est.textContent = '❌ No se pudieron cargar: ' + ((e && e.message) || e);
+    }
+  }
+  return { iniciar, cargarEstadisticas };
+})();
+
 /* ---- Inicialización de la nube (antes segundo bloque <script>) ---- */
   /* Nube: tarjeta del panel, imagen de regalo de respaldo y carga de lo publicado */
   try { nubeInitPanel(); } catch (e) { console.warn(e); }
   try { nubeArreglarImagenesRotas(); } catch (e) { console.warn(e); }
   nubeCargar();
+  try { KPI.iniciar(); } catch (e) { console.warn(e); }
   /* Páginas legales internas (#legal-*) */
   (function legalPages() {
     const ids = ['legal-privacidad','legal-ninos','legal-derechos','legal-condiciones'];
