@@ -145,12 +145,13 @@ if ('IntersectionObserver' in window && barras.length) {
 /* ============================================================
    AÑO FOOTER
    ============================================================ */
-document.getElementById('year').textContent = new Date().getFullYear();
+{ const _y = document.getElementById('year'); if (_y) { const _a = new Date().getFullYear(); _y.textContent = _a > 2026 ? ('2026–' + _a) : '2026'; } }
 
 /* ============================================================
    GENERADOR DE CARTAS
    ============================================================ */
-const ORG = "Hermandad para la Vida — Rescatando una Sonrisa";
+const ORG = "Hermandad para la Vida";
+const CAMPANA = "Campaña Navideña: Rescatando una Sonrisa"; // subtítulo/lema de la edición navideña
 const CUENTA = "Aho. 2201925043 Henry Rubio Bco. Pichincha";
 const FRASE = '"Compartir una sonrisa es una combinación de bondad y sabiduría." (Burgess Meredith)';
 const CORREO_ORG = "rescatandosonrisas11@gmail.com";
@@ -602,7 +603,7 @@ Estimado/a ${nombre}
 
 Por medio de la presente recibe un afectuoso y cordial saludo, esperando que esta carta sea oportuna en su momento. Es grato dirigirme para desear que el espíritu navideño embriague sus corazones y disfruten esta Navidad en compañía de quienes más aman; así mismo, que el año ${anio} que se avecina esté lleno de un mar de éxitos y prosperidad.
 
-Como todos los años, el grupo de personas que conformamos ${ORG} extiende la presente como una solicitud de apoyo para el agasajo que se le hará a los niños. Recurriendo a tu reconocida generosidad, sé que lograremos brindar un momento de alegría a los niños de las parroquias más olvidadas de nuestra ciudad.
+Como todos los años, el grupo de personas que conformamos ${ORG} (${CAMPANA}) extiende la presente como una solicitud de apoyo para el agasajo que se le hará a los niños. Recurriendo a tu reconocida generosidad, sé que lograremos brindar un momento de alegría a los niños de las parroquias más olvidadas de nuestra ciudad.
 
 Es por ello que nos dirigimos a ti, con el fin de obtener una colaboración voluntaria para llevar a cabo dicha actividad y alegrar a muchos niños en esta navidad, la cual hará deslumbrar sonrisas y regocijará de alegría a muchos corazones inocentes que en estas fechas su ternura se comparte con el resplandor de su alma angelical.
 
@@ -614,6 +615,7 @@ ${FRASE}
 
 Atentamente,
 ${ORG}
+${CAMPANA}
 Voluntarios por una Navidad más humana`;
 }
 
@@ -1064,7 +1066,8 @@ function datosCertificado() {
 function textoCertificadoCompleto() {
   const d = datosCertificado();
   return `${d.titulo.toUpperCase()}
-Hermandad para la Vida — Rescatando una Sonrisa
+Hermandad para la Vida
+${CAMPANA}
 
 ${d.otorga}:
 ${d.nombre}
@@ -1078,7 +1081,7 @@ ${d.fecha}
 ${d.frase}
 ${d.autor ? d.autor + '\n' : ''}
 El equipo de Hermandad para la Vida
-Rescatando una Sonrisa`;
+${CAMPANA}`;
 }
 
 function buscarAuspiciantePorNombre(nombre) {
@@ -1475,7 +1478,7 @@ async function crearFondoCarta() {
   ctx.fillStyle = '#b3121f'; ctx.font = '700 25px "Fraunces", Georgia, "Times New Roman", serif';
   ctx.fillText('Hermandad para la Vida', cx, 168);
   ctx.fillStyle = '#1f6b3a'; ctx.font = 'italic 600 12.5px "Fraunces", Georgia, serif';
-  ctx.fillText('· Rescatando una Sonrisa ·', cx, 184);
+  ctx.fillText('· ' + CAMPANA + ' ·', cx, 184, 330);
   // cinta roja
   const bw = 312, bh = 24, bx = cx - bw / 2, by = 194;
   ctx.fillStyle = '#7d0d14';
@@ -1600,7 +1603,7 @@ async function crearCartasPDF(cartas, nombreArchivo) {
     if (i > 0) d.addPage();
     _nvDibujarCarta(d, _nvBloques(c.texto), fondo, W, H);
   });
-  d.setProperties({ title: 'Solicitud de colaboración navideña — Hermandad para la Vida', author: 'Hermandad para la Vida — Rescatando una Sonrisa' });
+  d.setProperties({ title: 'Solicitud de colaboración navideña — Hermandad para la Vida', author: 'Hermandad para la Vida' });
   return { doc: d, filename: nombreArchivo || 'Cartas_Navidad.pdf' };
 }
 
@@ -2093,7 +2096,7 @@ function generarCertificadoPDF(autoDownload = true) {
   d.setFont('helvetica', 'normal');
   d.setFontSize(12);
   d.setTextColor(90, 90, 90);
-  d.text('Hermandad para la Vida — Rescatando una Sonrisa', cx, y, { align: 'center' });
+  d.text('Hermandad para la Vida — ' + CAMPANA, cx, y, { align: 'center' });
   y += 22;
 
   d.setFontSize(12.5);
@@ -2155,7 +2158,7 @@ function generarCertificadoPDF(autoDownload = true) {
   y += 14;
   d.setFont('helvetica', 'normal');
   d.setFontSize(11.5);
-  d.text('Rescatando una Sonrisa', cx, y, { align: 'center' });
+  d.text(CAMPANA, cx, y, { align: 'center' });
 
   const safeName = nombre.replace(/[^\w\sáéíóúñÁÉÍÓÚÑ-]/g, '').trim().replace(/\s+/g, '_') || 'documento';
   const prefix = isHonor ? 'Reconocimiento_Honorifico' : 'Certificado';
@@ -2179,7 +2182,7 @@ document.getElementById('btnCertMail')?.addEventListener('click', () => {
   const asunto = `${titulo} — ${nombre} — Hermandad para la Vida`;
   const cuerpo = `Estimado/a ${nombre},
 
-Con mucho aprecio te compartimos tu ${titulo} de Rescatando una Sonrisa — Hermandad para la Vida.
+Con mucho aprecio te compartimos tu ${titulo} de Hermandad para la Vida (${CAMPANA}).
 
 Por favor adjunta el PDF que acabamos de descargar.
 
@@ -2187,7 +2190,7 @@ ${textoCertificadoCompleto()}
 
 Con gratitud,
 El equipo de Hermandad para la Vida
-Rescatando una Sonrisa`;
+${CAMPANA}`;
   setTimeout(() => {
     window.location.href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`;
   }, 400);
@@ -2202,7 +2205,7 @@ document.getElementById('btnCertWA')?.addEventListener('click', () => {
   let tel = (a && a.telefono) ? a.telefono.replace(/[^0-9]/g, '') : '';
   if (tel && !tel.startsWith('593') && tel.length <= 10) tel = '593' + tel.replace(/^0/, '');
   const { titulo } = datosCertificado();
-  const texto = `Hola ${nombre} 🎄\n\nTe enviamos tu *${titulo}* de Hermandad para la Vida — Rescatando una Sonrisa.\n\n📎 Por favor revisa el PDF adjunto (diseño oficial).\n\n¡Gracias por tu generosidad y por ayudar a rescatar sonrisas!`;
+  const texto = `Hola ${nombre} 🎄\n\nTe enviamos tu *${titulo}* de Hermandad para la Vida (${CAMPANA}).\n\n📎 Por favor revisa el PDF adjunto (diseño oficial).\n\n¡Gracias por tu generosidad y por ayudar a rescatar sonrisas!`;
   const url = tel
     ? `https://wa.me/${tel}?text=${encodeURIComponent(texto)}`
     : `https://wa.me/?text=${encodeURIComponent(texto)}`;
@@ -2841,7 +2844,7 @@ function generarInformePDF() {
   doc.setFillColor(255, 183, 3); doc.rect(0, 76, W, 4, 'F');
   doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(19); doc.text('Informe económico', M, 34);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  doc.text('Rescatando una Sonrisa — Hermandad para la Vida', M, 54);
+  doc.text('Hermandad para la Vida — ' + CAMPANA, M, 54);
   doc.text('Generado: ' + new Date().toLocaleString('es-EC'), W - M, 34, { align: 'right' });
   doc.text('Periodo: ' + periodo, W - M, 54, { align: 'right' });
   if (P.activa) { doc.setFontSize(8); doc.text('Versión personalizada para: ' + P.sel, M, 69); doc.setFontSize(10); }
@@ -2927,7 +2930,7 @@ function generarInformePDF() {
   const n = doc.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
     doc.setPage(p); doc.setFontSize(8); doc.setTextColor(120);
-    doc.text('Rescatando una Sonrisa — Informe económico', M, H - 22);
+    doc.text('Hermandad para la Vida — Informe económico', M, H - 22);
     doc.text(`Página ${p} de ${n}`, W - M, H - 22, { align: 'right' });
   }
   const sufijo = P.activa ? '_' + normTxt(P.sel).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
@@ -3134,7 +3137,7 @@ document.getElementById('btnDescargarInforme2025')?.addEventListener('click', ()
   d.setFont('helvetica', 'normal');
   d.setFontSize(11);
   d.setTextColor(100, 100, 100);
-  d.text('Rescatando una Sonrisa — Hermandad para la Vida', M, y); y += 16;
+  d.text('Hermandad para la Vida — ' + CAMPANA, M, y); y += 16;
   d.text('Quito, Ecuador', M, y); y += 28;
 
   d.setDrawColor(230, 57, 70);
@@ -3191,7 +3194,7 @@ document.getElementById('btnDescargarInforme2025')?.addEventListener('click', ()
   d.setTextColor(80, 80, 80);
   d.text('Contacto: rescatandosonrisas11@gmail.com  ·  WhatsApp: +593 99 055 6585', M, y);
 
-  d.save('Informe_Navidad_2025_Rescatando_una_Sonrisa.pdf');
+  d.save('Informe_Navidad_2025_Hermandad_para_la_Vida.pdf');
 });
 
 /* ---------- Propuesta para empresas (PDF) ---------- */
@@ -3201,7 +3204,7 @@ $('btnPropuesta')?.addEventListener('click', () => {
   const d = new J({ unit: 'pt', format: 'a4' }), W = d.internal.pageSize.getWidth(), M = 48; let y = 190;
   d.setFillColor(30, 91, 62); d.rect(0, 0, W, 150, 'F'); d.setFillColor(230, 57, 70); d.rect(0, 150, W, 6, 'F');
   d.setTextColor(255); d.setFont('helvetica', 'bold'); d.setFontSize(26); d.text('Auspicia la Navidad 2026', M, 70);
-  d.setFont('helvetica', 'normal'); d.setFontSize(12); d.text('Propuesta para empresas y familias aliadas', M, 96); d.text('Rescatando una Sonrisa — Hermandad para la Vida', M, 116);
+  d.setFont('helvetica', 'normal'); d.setFontSize(12); d.text('Propuesta para empresas y familias aliadas', M, 96); d.text('Hermandad para la Vida — ' + CAMPANA, M, 116);
   const h = t => { if (y > 730) { d.addPage(); y = 60; } d.setTextColor(30, 91, 62); d.setFont('helvetica', 'bold'); d.setFontSize(14); d.text(t, M, y); y += 20; };
   const par = t => { d.setTextColor(45, 42, 38); d.setFont('helvetica', 'normal'); d.setFontSize(10.5); const L = d.splitTextToSize(t, W - 2 * M); d.text(L, M, y); y += L.length * 14 + 16; };
   h('Quiénes somos');
@@ -3905,7 +3908,7 @@ function renderHeroPublico() {
   if (!slot) return;
   const src = loadHeroImg();
   if (src) {
-    slot.innerHTML = `<img src="${src}" alt="Manos intercambiando un regalo de Navidad — el símbolo de Rescatando una Sonrisa" style="width:100%;height:100%;object-fit:cover">`;
+    slot.innerHTML = `<img src="${src}" alt="Manos intercambiando un regalo de Navidad — el símbolo de Hermandad para la Vida" style="width:100%;height:100%;object-fit:cover">`;
   }
 }
 
@@ -3953,7 +3956,7 @@ function renderHero2Publico() {
   if (!sec || !foto) return;
   const src = loadHero2Img();
   if (src) {
-    foto.innerHTML = `<img src="${src}" alt="Imagen destacada de la Navidad solidaria de Rescatando una Sonrisa" loading="lazy">`;
+    foto.innerHTML = `<img src="${src}" alt="Imagen destacada de la Navidad solidaria de Hermandad para la Vida" loading="lazy">`;
     sec.hidden = false;
   } else {
     foto.innerHTML = '';
@@ -4802,7 +4805,7 @@ function renderAliadosAdmin() {
       const a = loadAliados()[+btn.dataset.mailAliado];
       if (!a?.email) return;
       const asunto = `Reconocimiento — ${a.nombre} — Hermandad para la Vida`;
-      const cuerpo = `Estimado/a ${a.nombre},\n\nCon mucho aprecio te compartimos el reconocimiento de Rescatando una Sonrisa — Hermandad para la Vida.\n\nPor favor adjunta el PDF del certificado.\n\nUn abrazo solidario,\nEl equipo de Hermandad para la Vida`;
+      const cuerpo = `Estimado/a ${a.nombre},\n\nCon mucho aprecio te compartimos el reconocimiento de Hermandad para la Vida (${CAMPANA}).\n\nPor favor adjunta el PDF del certificado.\n\nUn abrazo solidario,\nEl equipo de Hermandad para la Vida`;
       window.location.href = `mailto:${encodeURIComponent(a.email)}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`;
     });
   });
@@ -4812,7 +4815,7 @@ function renderAliadosAdmin() {
       if (!a?.telefono) return;
       let tel = (a.telefono || '').replace(/[^0-9]/g, '');
       if (tel && !tel.startsWith('593') && tel.length <= 10) tel = '593' + tel.replace(/^0/, '');
-      const texto = `Hola ${a.nombre}, te compartimos el reconocimiento de Rescatando una Sonrisa — Hermandad para la Vida. (Adjunta el PDF del certificado.)`;
+      const texto = `Hola ${a.nombre}, te compartimos el reconocimiento de Hermandad para la Vida (${CAMPANA}). (Adjunta el PDF del certificado.)`;
       window.open(`https://wa.me/${tel}?text=${encodeURIComponent(texto)}`, '_blank');
     });
   });
@@ -5446,7 +5449,7 @@ const KPI = (() => {
   try { KPI.iniciar(); } catch (e) { console.warn(e); }
   /* Páginas legales internas (#legal-*) */
   (function legalPages() {
-    const ids = ['legal-privacidad','legal-ninos','legal-derechos','legal-condiciones'];
+    const ids = ['legal-privacidad','legal-ninos','legal-derechos','legal-condiciones','legal-aviso'];
     const open = (id) => {
       ids.forEach(i => document.getElementById(i)?.classList.remove('open'));
       const el = document.getElementById(id);
