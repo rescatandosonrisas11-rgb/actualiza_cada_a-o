@@ -155,7 +155,7 @@ const CAMPANA = "Campaña Navideña: Rescatando una Sonrisa"; // subtítulo/lema
 const CUENTA = "Aho. 2201925043 Henry Rubio Bco. Pichincha";
 const FRASE = '"Compartir una sonrisa es una combinación de bondad y sabiduría." (Burgess Meredith)';
 const CORREO_ORG = "rescatandosonrisas11@gmail.com";
-// La clave de administrador NO está en este archivo en texto plano: el acceso se valida localmente comparando su huella SHA-256 (ver «Protección por clave»).
+// Las claves NO están en este archivo: el acceso se valida EXCLUSIVAMENTE en el servidor (Publicador-Nube.gs, acción verificarClave) con CLAVE_ADMIN y CLAVE_EQUIPO.
 
 /* ============================================================
    PUBLICAR EN LA NUBE (Google Apps Script + Drive)
@@ -210,13 +210,13 @@ async function _nubeEnviar(obj, signal) {
 
 /** Igual que localStorage.getItem, pero los visitantes (no administradores) reciben lo publicado en la nube. */
 function nubeGet(clave) {
-  if (NUBE.datos && !estaDesbloqueado() && Object.prototype.hasOwnProperty.call(NUBE.datos, clave)) return NUBE.datos[clave];
+  if (NUBE.datos && !esAdmin() && Object.prototype.hasOwnProperty.call(NUBE.datos, clave)) return NUBE.datos[clave];
   return localStorage.getItem(clave);
 }
 
 /** Anota que hay cambios locales sin publicar (solo en modo administrador). */
 function nubeMarcarCambios() {
-  try { if (!estaDesbloqueado()) return; localStorage.setItem('nube_pend_v1', '1'); nubeActualizarPanel(); } catch (e) {}
+  try { if (!esAdmin()) return; localStorage.setItem('nube_pend_v1', '1'); nubeActualizarPanel(); } catch (e) {}
 }
 
 function nubeRefrescarPublico() {
@@ -247,7 +247,7 @@ async function _nubeCargar() {
     if (j.datos && Object.keys(j.datos).length) { NUBE.datos = j.datos; NUBE.estado = 'ok'; nubeRefrescarPublico(); }
     else { NUBE.datos = null; NUBE.estado = 'vacio'; }
     nubeActualizarPanel();
-    if (estaDesbloqueado()) nubeAlDesbloquear();
+    if (esAdmin()) nubeAlDesbloquear();
     return true;
   } catch (e) {
     NUBE.estado = 'error'; NUBE.error = String((e && e.message) || e);
@@ -291,7 +291,7 @@ async function _nubePost(obj, _reintento) {
   const token = await nubeAsegurarToken();   // reintenta solo (hasta 3 veces) antes de rendirse
   if (!token) {
     const motivo = _tokenUltimoError ? '\nMotivo: ' + _tokenUltimoError : '';
-    throw new Error('El panel está abierto, pero el servidor (Apps Script) no entregó el permiso para esta acción. Cierra sesión, vuelve a entrar y repite la acción. Si sigue igual, revisa que la propiedad CLAVE_ADMIN de tu Apps Script coincida con la clave del panel.' + motivo);
+    throw new Error('El panel está abierto, pero el servidor (Apps Script) no entregó el permiso para esta acción. Cierra sesión, vuelve a entrar y repite la acción. Si sigue igual, revisa que las propiedades CLAVE_ADMIN y CLAVE_EQUIPO de tu Apps Script coincidan con tus claves.' + motivo);
   }
   const j = await _nubeEnviar({ token, ...obj });
   if (j && j.codigo === 'SESION') {
@@ -381,7 +381,7 @@ function _nubeCancelada(msg) { const e = new Error(msg || 'Publicación cancelad
 /* ---------- Publicación (solo administrador) ---------- */
 async function nubePublicar(say) {
   if (!nubeUrl()) throw new Error('Primero pega la URL de tu Apps Script y pulsa “Guardar URL”.');
-  if (!estaDesbloqueado()) throw new Error('Tu sesión de administrador venció. Vuelve a entrar con tu clave.');
+  if (!esAdmin()) throw new Error('Solo la Clave Maestra puede publicar. Si tu sesión venció, vuelve a entrar con tu clave.');
   const prog = { n: 0, say: say || (() => {}), faltan: [], borrosas: [] };
   const mapa = _nubeMapa();
   const datos = {};
@@ -619,9 +619,8 @@ ${CAMPANA}
 Voluntarios por una Navidad más humana`;
 }
 
-/* ---------- Protección por clave (validación LOCAL con Web Crypto, SHA-256) ---------- */
-// Solo se guarda la huella SHA-256 de la clave; la clave en sí no aparece en ningún archivo.
-const ADMIN_HASH_SHA256 = 'ceda34bc8e67f93db408b1e41e4730c40e3316aa8e0fdf57dcc817022267dec8';
+/* ---------- Protección por clave (validación EXCLUSIVA en el servidor: Publicador-Nube.gs · verificarClave) ---------- */
+// No existe ninguna clave ni huella local: sin respuesta del servidor NO se puede iniciar sesión.
 const ADMIN_SESION_KEY = 'admin_local_v1';                    // sesión local (sessionStorage): momento de vencimiento
 const ADMIN_TOKEN_KEY = 'admin_token_v1', ADMIN_EXP_KEY = 'admin_exp_v1';   // permiso del servidor (opcional, en segundo plano)
 const ADMIN_VIGENCIA_MS = 2 * 60 * 60 * 1000;               // la sesión dura 2 horas
@@ -644,18 +643,6 @@ function _claveActual() {
   return _claveMem;
 }
 let _loginEstadoMem = { fallos: 0, hasta: 0 };
-
-/** SHA-256 en hexadecimal con Web Crypto. */
-async function sha256Hex(texto) {
-  if (!window.crypto || !crypto.subtle) throw new Error('Web Crypto no disponible');
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-function _iguales(a, b) {
-  if (a.length !== b.length) return false;
-  let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
 
 /* Control de intentos (se recuerda aunque se recargue la página) */
 function loginEstado() {
@@ -681,12 +668,21 @@ function loginBloqueoRestanteMs() {
 }
 
 /* Sesión local */
-function iniciarSesionLocal() {
+function iniciarSesionLocal(rol) {
   try {
     sessionStorage.setItem(ADMIN_SESION_KEY, String(Date.now() + ADMIN_VIGENCIA_MS));
     sessionStorage.setItem('admin_unlocked', '1');
+    sessionStorage.setItem('admin_rol_v1', rol === 'equipo' ? 'equipo' : 'admin');
   } catch (e) {}
 }
+/** Nivel de acceso de la sesión: 'admin' (Clave Maestra), 'equipo' (Clave de Registro) o '' (sin sesión).
+ *  OJO: ocultar pantallas es solo comodidad; la protección real de los datos está en el servidor (Apps Script). */
+function adminRol() {
+  if (!estaDesbloqueado()) return '';
+  try { return sessionStorage.getItem('admin_rol_v1') === 'equipo' ? 'equipo' : 'admin'; } catch (e) { return 'admin'; }
+}
+function esAdmin() { return adminRol() === 'admin'; }
+function esEquipo() { return adminRol() === 'equipo'; }
 function estaDesbloqueado() {
   try { return Number(sessionStorage.getItem(ADMIN_SESION_KEY) || 0) > Date.now(); } catch (e) { return false; }
 }
@@ -699,7 +695,34 @@ function adminToken() {
   return '';
 }
 function _borrarTokenServidor() { try { sessionStorage.removeItem(ADMIN_TOKEN_KEY); sessionStorage.removeItem(ADMIN_EXP_KEY); } catch (e) {} }
-function _borrarSesionLocal() { try { sessionStorage.removeItem(ADMIN_SESION_KEY); sessionStorage.removeItem('admin_unlocked'); } catch (e) {} _borrarTokenServidor(); _claveGuardar(''); }
+function _borrarSesionLocal() { try { sessionStorage.removeItem(ADMIN_SESION_KEY); sessionStorage.removeItem('admin_unlocked'); sessionStorage.removeItem('admin_rol_v1'); } catch (e) {} _borrarTokenServidor(); _claveGuardar(''); }
+
+/** Guarda el permiso (token) y el nivel de acceso que entregó el servidor. */
+function _guardarTokenServidor(j) {
+  const vig = Number(j.vigenciaMs) > 0 ? Number(j.vigenciaMs) : 2 * 60 * 60 * 1000;
+  try {
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, j.token);
+    sessionStorage.setItem(ADMIN_EXP_KEY, String(Date.now() + vig - 30000));   // margen de 30 s
+    if (j.rol) sessionStorage.setItem('admin_rol_v1', j.rol === 'equipo' ? 'equipo' : 'admin');
+  } catch (e) { /* sessionStorage lleno o bloqueado */ }
+}
+
+/** Inicio de sesión: la clave se valida EN EL SERVIDOR y este responde con el nivel (admin | equipo).
+ *  Estados: ok · rechazada · bloqueado · sin-servidor (sin red, tiempo agotado o servidor sin configurar). */
+async function nubeLogin(clave) {
+  if (!nubeUrl()) return { estado: 'sin-servidor' };
+  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const j = await _nubeEnviar({ accion: 'verificarClave', clave }, ctl.signal);
+    if (j && j.ok && j.token) { _guardarTokenServidor(j); _tokenUltimoError = ''; return { estado: 'ok', rol: j.rol === 'equipo' ? 'equipo' : 'admin' }; }
+    if (j && j.sinConfigurar) return { estado: 'sin-servidor', detalle: j.error };
+    if (j && j.bloqueado) return { estado: 'bloqueado', restanteSeg: Number(j.restanteSeg) || 0, error: j.error };
+    if (j && typeof j === 'object') return { estado: 'rechazada', intentosRestantes: j.intentosRestantes };
+    return { estado: 'sin-servidor' };
+  } catch (e) {
+    return { estado: 'sin-servidor', detalle: (e && e.name === 'AbortError') ? 'tiempo agotado' : String((e && e.message) || e) };
+  } finally { clearTimeout(to); }
+}
 
 /** Pide al servidor su permiso en SEGUNDO PLANO. Nunca bloquea ni cancela el acceso local.
  *  Reintenta (hasta 3 veces) ante fallos de red/timeout. Si el servidor responde con rechazo (clave incorrecta,
@@ -715,11 +738,7 @@ function nubeObtenerToken(clave) {
       try {
         const j = await _nubeEnviar({ accion: 'verificarClave', clave }, ctl.signal);
         if (j && j.ok && j.token) {
-          const vig = Number(j.vigenciaMs) > 0 ? Number(j.vigenciaMs) : 2 * 60 * 60 * 1000;
-          try {
-            sessionStorage.setItem(ADMIN_TOKEN_KEY, j.token);
-            sessionStorage.setItem(ADMIN_EXP_KEY, String(Date.now() + vig - 30000));   // margen de 30 s
-          } catch (e) { /* sessionStorage lleno o bloqueado */ }
+          _guardarTokenServidor(j);
           _tokenUltimoError = '';
           return true;
         }
@@ -754,6 +773,7 @@ function programarVencimiento() {
   }, Math.min(ms + 500, 2147000000));
 }
 function cerrarSesionAdmin(aviso, avisarServidor) {
+  const eraEquipo = esEquipo();
   const tok = adminToken(), url = nubeUrl();
   if (avisarServidor && tok && url) {
     try { fetch(url, { method: 'POST', mode: 'no-cors', redirect: 'follow', keepalive: true, credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion: 'cerrarSesion', token: tok }) }).catch(() => {}); } catch (e) {}
@@ -763,7 +783,9 @@ function cerrarSesionAdmin(aviso, avisarServidor) {
   clearTimeout(_adminTimer);
   const sec = document.getElementById('admin'); if (sec) sec.style.display = 'none';
   document.getElementById('generadorContenido')?.classList.remove('desbloqueado');
+  const ban = document.getElementById('bannerModo'); if (ban) ban.style.display = 'none';
   if (aviso) alert(aviso);
+  if (eraEquipo) setTimeout(() => location.reload(), 0);   // en modo equipo se retiraron secciones de la página: se recarga limpia
 }
 
 function desbloquearGenerador() {
@@ -775,7 +797,7 @@ function desbloquearGenerador() {
   const anioEl = document.getElementById('anioCarta');
   if (anioEl) anioEl.textContent = new Date().getFullYear();
   try {
-    if (typeof renderLista === 'function') {
+    if (adminRol() !== 'equipo' && typeof renderLista === 'function') {
       renderLista();
       if (typeof auspiciantes !== 'undefined' && auspiciantes.length > 0 && typeof seleccionar === 'function') {
         seleccionar(auspiciantes[0].id);
@@ -785,8 +807,9 @@ function desbloquearGenerador() {
     if (typeof renderMovimientos === 'function') renderMovimientos();
 actualizarBarrasPresupuesto();
     if (NUBE.datos) nubeRefrescarPublico();
-    nubeAlDesbloquear();
+    if (adminRol() !== 'equipo') nubeAlDesbloquear();
   } catch (e) { /* se inicializará más abajo */ }
+  try { aplicarModoAcceso(); } catch (e) { /* si aún no cargó todo, se aplica al terminar de cargar la página */ }
   // Scroll al panel
   setTimeout(() => {
     document.getElementById('admin')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -843,23 +866,23 @@ async function validarClave() {
   const msg = (t) => { error.textContent = t; error.style.display = 'block'; };
   if (loginBloqueoRestanteMs() > 0) { aplicarBloqueoUI(); return; }
   const clave = input.value.trim();
-  if (!clave) { msg('Escribe la clave del equipo.'); input.focus(); return; }
+  if (!clave) { msg('Escribe tu clave de acceso.'); input.focus(); return; }
   _validandoClave = true;
-  if (btn) btn.disabled = true;
+  const textoBtn = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Verificando…'; }
+  error.style.display = 'none';
   try {
-    let huella;
-    try { huella = await sha256Hex(clave); }
-    catch (e) { input.value = ''; msg('Tu navegador no permite la validación segura aquí. Abre el sitio con https:// o desde localhost.'); return; }
     input.value = '';
-    if (_iguales(huella, ADMIN_HASH_SHA256)) {
-      loginReset();
-      iniciarSesionLocal();                    // sesión de administrador inmediata, sin esperar a la red
-      error.style.display = 'none';
-      cerrarModalClave();
-      desbloquearGenerador();
-      _claveGuardar(clave);                    // sessionStorage (temporal): permite reintentar el token si falla el primer intento
-      nubeObtenerToken(clave);                 // en segundo plano: permiso del servidor para publicar / estadísticas
-    } else {
+    // 1) El servidor valida la clave y responde con el nivel: "admin" (Clave Maestra) o "equipo" (Clave de Registro).
+    const r = await nubeLogin(clave);
+    let rol = '';
+    if (r.estado === 'ok') { rol = r.rol; }
+    else if (r.estado === 'bloqueado') {
+      const min = r.restanteSeg > 0 ? Math.ceil(r.restanteSeg / 60) : 5;
+      msg('🔒 Demasiados intentos fallidos. Espera unos ' + min + ' minuto(s) antes de volver a intentar.');
+      return;
+    }
+    else if (r.estado === 'rechazada') {
       const e = loginEstado();
       const fallos = (e.fallos || 0) + 1;
       if (fallos >= LOGIN_MAX_INTENTOS) {
@@ -870,15 +893,29 @@ async function validarClave() {
         msg('Clave incorrecta. Te quedan ' + (LOGIN_MAX_INTENTOS - fallos) + ' intento(s).');
         input.focus();
       }
+      return;
     }
+    else {
+      // Sin respuesta del servidor: no hay ningún respaldo local, no se inicia sesión.
+      msg('No se pudo verificar la clave con el servidor. Revisa tu conexión.');
+      input.focus();
+      return;
+    }
+    loginReset();
+    iniciarSesionLocal(rol);                   // sesión inmediata con el nivel que corresponde
+    error.style.display = 'none';
+    cerrarModalClave();
+    _claveGuardar(clave);                      // sessionStorage (temporal): permite renovar el token del servidor si vence
+    desbloquearGenerador();
   } finally {
     _validandoClave = false;
-    if (btn && loginBloqueoRestanteMs() <= 0) btn.disabled = false;
+    if (btn) { btn.textContent = textoBtn || 'Entrar'; if (loginBloqueoRestanteMs() <= 0) btn.disabled = false; }
   }
 }
 
 // Eventos del modal
 document.getElementById('btnCerrarSesion')?.addEventListener('click', () => { cerrarSesionAdmin('', true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+document.getElementById('btnCerrarSesionEquipo')?.addEventListener('click', () => { cerrarSesionAdmin('', true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 document.getElementById('btnValidarClave')?.addEventListener('click', validarClave);
 document.getElementById('btnCerrarModal')?.addEventListener('click', cerrarModalClave);
 document.getElementById('inputClave')?.addEventListener('keypress', (e) => {
@@ -2256,6 +2293,7 @@ function calcularDistribucionEgresos() {
 }
 
 function actualizarBarrasPresupuesto() {
+  if (esEquipo()) return;   // el modo equipo solo conoce sus propios registros: no debe cambiar las barras de la página
   const { totals, suma, otros } = calcularDistribucionEgresos();
   const usaReal = suma > 0;
   const pcts = {};
@@ -2386,9 +2424,10 @@ $('btnEqGuardar')?.addEventListener('click', () => {
   const viejo = e.nombre, cargo = cargos.join(' / ');
   // Propaga el cambio a los movimientos y cierres ya registrados para que todo siga cuadrando por persona
   let cambios = false;
+  const _cambiados = [];
   movimientos.forEach(m => {
-    if (m.responsable === viejo) { m.responsable = nombre; m.responsableCargo = cargo; cambios = true; }
-    if (m.aprobadoPor === viejo) { m.aprobadoPor = nombre; cambios = true; }
+    if (m.responsable === viejo) { m.responsable = nombre; m.responsableCargo = cargo; cambios = true; _cambiados.push(m); }
+    if (m.aprobadoPor === viejo) { m.aprobadoPor = nombre; cambios = true; _cambiados.push(m); }
   });
   try {
     const cs = JSON.parse(localStorage.getItem('cierres_caja_v1') || '[]'); let ch = false;
@@ -2399,7 +2438,7 @@ $('btnEqGuardar')?.addEventListener('click', () => {
   guardarEquipo();
   cerrarEditorEquipo();
   renderEquipo();
-  if (cambios) guardarMovimientos(); else renderMovimientos();
+  if (cambios) { guardarMovimientos(); movActualizarNube(_cambiados); } else renderMovimientos();
   alert('✅ Datos de ' + nombre + ' actualizados.');
 });
 $('btnEqCancelar')?.addEventListener('click', cerrarEditorEquipo);
@@ -2424,6 +2463,8 @@ function renderMovimientos() {
     const ing = m.tipo === 'ingreso';
     const color = ing ? 'var(--verde)' : 'var(--rojo)';
     const sinResp = m.respaldo === 'Sin respaldo';
+    const pendAprob = m.tipo === 'egreso' && !m.aprobadoPor;
+    const badgePend = pendAprob ? ' <span class="badge-r" style="background:rgba(255,183,3,.22);color:#9a7200">⏳ Pendiente de aprobación</span>' : '';
     const badge = `<span class="badge-r" style="background:${sinResp ? 'rgba(230,57,70,.12);color:var(--rojo)' : 'rgba(27,154,170,.12);color:var(--verde-osc)'}">${esc(m.respaldo || 'Sin dato')}</span>`;
     const meta = [
       `📅 ${fdate(m.fecha)}`,
@@ -2432,22 +2473,28 @@ function renderMovimientos() {
       m.metodo ? `💳 ${esc(m.metodo)}` : '',
       m.tercero ? `🏢 ${esc(m.tercero)}${m.ruc ? ' · ' + esc(m.ruc) : ''}` : '',
       m.factura ? `Fact: ${esc(m.factura)}` : '',
-      m.archivoNombre ? `📎 ${esc(m.archivoNombre)}` : ''
+      m.archivoNombre ? `📎 ${esc(m.archivoNombre)}` : '',
+      m.registradoPor === 'equipo' ? '📱 Registrado por el equipo' : ''
     ].filter(Boolean).join(' · ');
     return `<div style="display:flex;align-items:flex-start;gap:.8rem;padding:.7rem .9rem;background:#fff;border-radius:12px;margin-bottom:.5rem;border:1px solid rgba(45,42,38,.07)">
       <div style="font-weight:800;color:${color};min-width:78px">${ing ? '+' : '−'}${usd(m.monto)}</div>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:.9rem">${esc(m.categoria)} ${badge}</div>
+        <div style="font-weight:700;font-size:.9rem">${esc(m.categoria)} ${badge}${badgePend}</div>
         <div style="font-size:.82rem">${esc(m.descripcion)}</div>
         <div style="font-size:.74rem;color:var(--gris)">${meta}</div>
         ${m.observaciones ? `<div style="font-size:.74rem;color:var(--gris);font-style:italic">Obs.: ${esc(m.observaciones)}</div>` : ''}
       </div>
+      ${pendAprob ? `<button data-aprobar="${m.id}" class="btn-aprobar-mov" style="background:rgba(27,154,170,.14);border:none;border-radius:8px;padding:0 .6rem;height:32px;cursor:pointer;color:var(--verde-osc);font-weight:800;font-size:.78rem;white-space:nowrap" title="Aprobar este egreso">✔ Aprobar</button>` : ''}
       <button data-id="${m.id}" class="btn-del-mov" style="background:rgba(230,57,70,.1);border:none;border-radius:8px;width:32px;height:32px;cursor:pointer;color:var(--rojo)" title="Eliminar">🗑</button>
     </div>`;
   }).join('');
   cont.querySelectorAll('.btn-del-mov').forEach(btn => btn.addEventListener('click', () => {
-    if (confirm('¿Eliminar este movimiento?')) { movimientos = movimientos.filter(x => x.id !== btn.dataset.id); guardarMovimientos(); }
+    if (confirm('¿Eliminar este movimiento? (También se elimina de la central.)')) {
+      const id = btn.dataset.id;
+      movimientos = movimientos.filter(x => x.id !== id); guardarMovimientos(); movEliminarNube(id);
+    }
   }));
+  cont.querySelectorAll('.btn-aprobar-mov').forEach(btn => btn.addEventListener('click', () => movAprobar(btn.dataset.aprobar)));
 }
 $('filtroTipo')?.addEventListener('change', renderMovimientos);
 $('filtroResp')?.addEventListener('change', renderMovimientos);
@@ -2588,11 +2635,11 @@ document.getElementById('movArchivo')?.addEventListener('change', async (e) => {
 $('btnGuardarMov')?.addEventListener('click', async () => {
   const g = id => $(id).value.trim();
   const tipo = g('movTipo'), monto = parseFloat($('movMonto').value), descripcion = g('movDesc');
-  const responsable = g('movResp'), aprobadoPor = g('movAprob'), respaldo = g('movRespaldo'), observaciones = g('movObs');
+  const responsable = g('movResp'), aprobadoPor = esEquipo() ? '' : g('movAprob'), respaldo = g('movRespaldo'), observaciones = g('movObs');
   if (!monto || monto <= 0) { alert('Ingresa un monto válido (mayor a 0).'); return; }
   if (!descripcion) { alert('Escribe una descripción o concepto.'); return; }
   if (!responsable) { alert(equipo.length ? 'Selecciona el responsable del movimiento.' : 'Primero agrega a los responsables del equipo (sección superior).'); return; }
-  if (tipo === 'egreso') {
+  if (tipo === 'egreso' && !esEquipo()) {   // en modo equipo el egreso queda «pendiente de aprobación» por el administrador
     if (!aprobadoPor) { alert('Todo egreso debe tener una persona que lo apruebe.'); return; }
     if (aprobadoPor === responsable && !confirm('Quien gasta y quien aprueba es la misma persona. Por control interno se recomienda que sean distintas. ¿Guardar de todas formas?')) return;
   }
@@ -2606,15 +2653,24 @@ $('btnGuardarMov')?.addEventListener('click', async () => {
       try { archivoData = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); }); } catch {}
     }
   }
-  movimientos.push({
+  const nuevo = {
     id: crypto.randomUUID(), tipo, fecha: $('movFecha').value, monto, categoria: $('movCategoria').value, descripcion,
     factura: g('movFactura'), responsable, responsableCargo: equipo.find(e => e.nombre === responsable)?.cargo || '',
     aprobadoPor, metodo: $('movMetodo').value, respaldo, tercero: g('movTercero'), ruc: g('movRuc'), observaciones,
-    registradoEn: new Date().toISOString(), archivoNombre, archivoData
-  });
-  guardarMovimientos();
+    registradoEn: new Date().toISOString(), archivoNombre, archivoData,
+    registradoPor: adminRol() || 'admin', sincronizado: false
+  };
+  movimientos.push(nuevo);
+  guardarMovimientos();                       // 1) se guarda localmente
   limpiarForm();
-  alert('✅ Movimiento registrado y sumado al informe.');
+  const btnG = $('btnGuardarMov'), txtG = btnG ? btnG.textContent : '';
+  if (btnG) { btnG.disabled = true; btnG.textContent = 'Enviando a la central…'; }
+  const enviado = await movEnviarNuevo(nuevo);  // 2) y se envía solo a la central (Google Sheets)
+  if (btnG) { btnG.disabled = false; btnG.textContent = txtG || 'Guardar movimiento'; }
+  movPintarEstado();
+  alert(enviado
+    ? '✅ Registrado y sincronizado con la central'
+    : '⚠️ Guardado en este teléfono, pero aún no llegó a la central (sin conexión o servidor ocupado). Se enviará automáticamente cuando haya conexión; no lo vuelvas a registrar.');
 });
 
 function limpiarForm() {
@@ -2646,6 +2702,176 @@ $('btnCerrarCaja')?.addEventListener('click', () => {
   cierres.push({ fecha, ingresos, egresos, saldo, fisico, diff, ok, responsable, testigo });
   localStorage.setItem('cierres_caja_v1', JSON.stringify(cierres));
 });
+
+/* ============================================================
+   SINCRONIZACIÓN DE MOVIMIENTOS CON LA CENTRAL + MODO DE ACCESO
+   · Equipo (Clave de Registro): solo registra; cada movimiento se envía a «Movimientos_Caja».
+   · Administrador (Clave Maestra): descarga todo lo consolidado, aprueba egresos, arqueo e Informes PDF.
+   ============================================================ */
+const EQUIPO_BASE = ['Henry Rubio', 'Deysi', 'Jenny', 'Lorena', 'Mary', 'Melany', 'Jennifer'];
+const MOV_BORRAR_KEY = 'mov_borrar_pend_v1';
+let _movSyncOcupado = false, _movEnvioOcupado = false, _movTxtAdmin = '', _modoAplicado = '';
+
+/** Si este equipo aún no tiene lista de responsables, se precarga con las 7 personas del equipo. */
+function movSembrarEquipo() {
+  if (equipo.length) return;
+  equipo = EQUIPO_BASE.map(n => eqNormalizar({ nombre: n, cargo: 'Voluntario/a' }));
+  guardarEquipo();
+}
+function movGuardarLocal() { try { localStorage.setItem('movimientos_v1', JSON.stringify(movimientos)); } catch (e) { console.warn('Movimientos/local:', e); } }
+function movParaNube(m) {
+  return { id: m.id, tipo: m.tipo, fecha: m.fecha, monto: m.monto, categoria: m.categoria, descripcion: m.descripcion,
+    factura: m.factura, responsable: m.responsable, aprobadoPor: m.aprobadoPor, metodo: m.metodo, respaldo: m.respaldo,
+    tercero: m.tercero, ruc: m.ruc, observaciones: m.observaciones, registradoEn: m.registradoEn };
+}
+function movDesdeNube(s, l) {
+  l = l || {};
+  return { id: s.id, tipo: s.tipo, fecha: s.fecha, monto: Number(s.monto) || 0, categoria: s.categoria, descripcion: s.descripcion,
+    factura: s.factura, responsable: s.responsable,
+    responsableCargo: (equipo.find(e => e.nombre === s.responsable) || {}).cargo || l.responsableCargo || '',
+    aprobadoPor: s.aprobadoPor, metodo: s.metodo, respaldo: s.respaldo, tercero: s.tercero, ruc: s.ruc,
+    observaciones: s.observaciones, registradoEn: s.fechaRegistro || l.registradoEn || '',
+    archivoNombre: l.archivoNombre || '', archivoData: l.archivoData || '',
+    registradoPor: s.rol || l.registradoPor || '', sincronizado: true };
+}
+function movPendientes() { return movimientos.filter(m => m.sincronizado === false); }
+function movPintarEstado(extra) {
+  const el = $('movSyncEstado'); if (!el) return;
+  if (extra !== undefined) _movTxtAdmin = extra;
+  if (esEquipo()) {
+    const n = movPendientes().length;
+    el.textContent = n ? '📤 ' + n + ' movimiento(s) guardado(s) en este teléfono, pendiente(s) de enviar a la central.' : '✅ Todo lo que registraste en este teléfono ya está en la central.';
+  } else el.textContent = _movTxtAdmin;
+}
+
+/** Envía UN movimiento a la central. El servidor evita duplicados por ID, así que reintentar es seguro. */
+async function movEnviarNuevo(m) {
+  try {
+    await _nubePost({ accion: 'guardarMovimiento', movimiento: movParaNube(m) });
+    m.sincronizado = true; movGuardarLocal();
+    return true;
+  } catch (e) { console.warn('Movimientos/enviar:', e); return false; }
+}
+/** Reenvía lo que quedó guardado solo en este teléfono (sin conexión, servidor ocupado…). */
+async function movReintentarPendientes() {
+  if (_movEnvioOcupado || !estaDesbloqueado()) return 0;
+  const pend = movPendientes();
+  if (!pend.length) { movPintarEstado(); return 0; }
+  _movEnvioOcupado = true; let n = 0;
+  try { for (const m of pend) { if (await movEnviarNuevo(m)) n++; else break; } }
+  finally { _movEnvioOcupado = false; movPintarEstado(); }
+  return n;
+}
+
+/** Administrador: descarga TODO lo consolidado (7 personas), sube lo que solo estaba en este equipo y actualiza totales, gráficos y tabla. */
+async function movSincronizarAdmin() {
+  if (_movSyncOcupado || !esAdmin()) return;
+  _movSyncOcupado = true;
+  const btn = $('btnSyncMov'); if (btn) btn.disabled = true;
+  movPintarEstado('⏳ Descargando los movimientos de la central…');
+  try {
+    // a) Eliminaciones que quedaron pendientes por falta de conexión
+    let borrar = []; try { borrar = JSON.parse(localStorage.getItem(MOV_BORRAR_KEY) || '[]'); } catch (e) {}
+    const restantes = [];
+    for (const id of borrar) { try { await _nubePost({ accion: 'eliminarMovimiento', id }); } catch (e) { restantes.push(id); } }
+    try { localStorage.setItem(MOV_BORRAR_KEY, JSON.stringify(restantes)); } catch (e) {}
+    // b) Lo que hay en la central
+    const j = await _nubePost({ accion: 'listarMovimientos' });
+    const servidor = Array.isArray(j.movimientos) ? j.movimientos : [];
+    const idsServ = new Set(servidor.map(x => x.id));
+    const locales = new Map(movimientos.map(m => [m.id, m]));
+    // c) Lo que solo existe en este equipo se sube (así el historial previo del administrador también queda consolidado)
+    const aSubir = movimientos.filter(m => !idsServ.has(m.id) && !restantes.includes(m.id));
+    const subidos = new Set();
+    for (let i = 0; i < aSubir.length; i += 100) {
+      try {
+        const r = await _nubePost({ accion: 'importarMovimientos', movimientos: aSubir.slice(i, i + 100).map(movParaNube) });
+        (r.ids || []).forEach(id => subidos.add(id));
+      } catch (e) { console.warn('Movimientos/importar:', e); break; }
+    }
+    // d) Resultado: central + lo local que aún no pudo subirse
+    const fus = servidor.filter(x => !restantes.includes(x.id)).map(x => movDesdeNube(x, locales.get(x.id)));
+    aSubir.forEach(m => { if (subidos.has(m.id)) m.sincronizado = true; fus.push(m); });
+    movimientos = fus;
+    movGuardarLocal();
+    renderMovimientos(); actualizarCaja(); actualizarBarrasPresupuesto();
+    const hora = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
+    movPintarEstado('☁️ Central sincronizada · ' + fus.length + ' movimiento(s) de todo el equipo · ' + hora +
+      (subidos.size ? ' · se subieron ' + subidos.size + ' que estaban solo en este equipo' : '') +
+      (aSubir.length > subidos.size ? ' · ⚠️ ' + (aSubir.length - subidos.size) + ' sin poder subir (se reintentará)' : ''));
+  } catch (e) {
+    console.warn('Movimientos/sincronizar:', e);
+    movPintarEstado('⚠️ No se pudo sincronizar con la central ahora; se muestran los datos de este equipo. Pulsa «Sincronizar movimientos» para reintentar.');
+  } finally { _movSyncOcupado = false; if (btn) btn.disabled = false; }
+}
+async function movEliminarNube(id) {
+  if (!esAdmin()) return;
+  try { await _nubePost({ accion: 'eliminarMovimiento', id }); }
+  catch (e) {
+    try { const l = JSON.parse(localStorage.getItem(MOV_BORRAR_KEY) || '[]'); l.push(id); localStorage.setItem(MOV_BORRAR_KEY, JSON.stringify(l)); } catch (_) {}
+    movPintarEstado('⚠️ El movimiento se quitó aquí, pero no se pudo quitar de la central todavía; se reintentará al sincronizar.');
+  }
+}
+async function movActualizarNube(lista) {
+  if (!esAdmin() || !lista || !lista.length) return;
+  const unicos = [...new Map(lista.map(m => [m.id, m])).values()];
+  try {
+    for (let i = 0; i < unicos.length; i += 100) await _nubePost({ accion: 'actualizarMovimientos', movimientos: unicos.slice(i, i + 100).map(movParaNube) });
+  } catch (e) {
+    console.warn('Movimientos/actualizar:', e);
+    movPintarEstado('⚠️ El cambio se guardó aquí, pero no se pudo actualizar en la central.');
+  }
+}
+/** Solo administrador: aprueba un egreso que registró el equipo. */
+function movAprobar(id) {
+  if (!esAdmin()) return;
+  const m = movimientos.find(x => x.id === id); if (!m) return;
+  const sug = (equipo.find(e => /presidencia/i.test(e.cargo)) || equipo.find(e => e.nombre === 'Henry Rubio') || {}).nombre || 'Henry Rubio';
+  const quien = (prompt('¿Quién aprueba este egreso de ' + usd(m.monto) + ' (' + (m.descripcion || m.categoria) + ')?', sug) || '').trim();
+  if (!quien) return;
+  if (quien === m.responsable && !confirm('Quien gasta y quien aprueba es la misma persona. Por control interno se recomienda que sean distintas. ¿Aprobar de todas formas?')) return;
+  m.aprobadoPor = quien;
+  guardarMovimientos();
+  movActualizarNube([m]);
+}
+
+/** Aplica el nivel de acceso: equipo = solo «Registrar movimiento» + «Galería»; administrador = todo. Es idempotente. */
+function aplicarModoAcceso() {
+  if (!estaDesbloqueado()) return;
+  const rol = adminRol();
+  movSembrarEquipo();
+  const ban = $('bannerModo'), txt = $('bannerModoTexto');
+  const setT = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+  if (ban) ban.style.display = 'block';
+  if (rol === 'equipo') {
+    // Se RETIRAN de la página (no solo se ocultan) todas las secciones que no son de registro en campo.
+    document.querySelectorAll('[data-solo-admin]').forEach(n => n.remove());
+    setT('adminKicker', 'Modo Equipo'); setT('adminTitulo', 'Registro de movimientos');
+    setT('adminLead', 'Registra aquí los ingresos y egresos y sube las fotos de las visitas. Cada movimiento se envía solo a la central.');
+    setT('infHeadTitulo', 'Registrar ingresos y egresos'); setT('infHeadTexto', 'Completa el formulario y pulsa «Guardar movimiento».');
+    if (ban) { ban.style.background = '#FFF3E0'; ban.style.border = '1.5px solid #FFB703'; ban.style.color = '#5c4a2a'; }
+    if (txt) txt.textContent = '👥 Modo Equipo (Solo Registro)';
+    const bs = $('btnCerrarSesionEquipo'); if (bs) bs.style.display = '';
+    const bsync = $('btnSyncMov'); if (bsync) bsync.style.display = 'none';
+    setT('lblMovAprob', 'Aprobación (la realiza el administrador)');
+    renderEquipo();
+    const ap = $('movAprob'); if (ap) { ap.value = ''; ap.disabled = true; }
+    if (_modoAplicado !== 'equipo') document.querySelector('.admin-tab[data-tab="tab-informes"]')?.click();
+    _modoAplicado = 'equipo';
+    movPintarEstado();
+    movReintentarPendientes();
+  } else {
+    if (ban) { ban.style.background = '#EEF6FF'; ban.style.border = '1.5px solid #4A90D9'; ban.style.color = '#1f3a5c'; }
+    if (txt) txt.textContent = '🔑 Modo Administrador (Clave Maestra)';
+    const bsync = $('btnSyncMov'); if (bsync) bsync.style.display = '';
+    renderEquipo();
+    _modoAplicado = 'admin';
+    movSincronizarAdmin();
+  }
+}
+$('btnSyncMov')?.addEventListener('click', movSincronizarAdmin);
+window.addEventListener('online', () => { if (!estaDesbloqueado()) return; if (esAdmin()) movSincronizarAdmin(); else movReintentarPendientes(); });
+window.addEventListener('load', () => { try { aplicarModoAcceso(); } catch (e) { console.warn('Modo de acceso:', e); } });
 
 /* ---------- Terceros (aliados + proveedores/donantes usados antes) ---------- */
 const normTxt = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -2735,6 +2961,7 @@ function renderSelectorInforme() {
   } catch (_) {}
 }
 function movimientosInforme() {
+  if (esEquipo()) return [];   // el equipo no genera informes
   const desde = $('repDesde')?.value, hasta = $('repHasta')?.value;
   return movimientos.filter(m => (!desde || (m.fecha || '') >= desde) && (!hasta || (m.fecha || '') <= hasta)).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
 }
@@ -5074,8 +5301,8 @@ document.getElementById('btnMasivoWA')?.addEventListener('click', async () => {
   }
 });
 
-// Solo inicializamos la lista si ya está desbloqueado
-if (estaDesbloqueado()) {
+// Solo inicializamos la lista si ya está desbloqueado como administrador
+if (esAdmin()) {
   renderLista();
   if (auspiciantes.length > 0) seleccionar(auspiciantes[0].id);
 }

@@ -405,13 +405,25 @@
 <section class="sec" id="admin" style="display:none">
   <div class="wrap">
     <div class="sec-head center">
-      <span class="kicker">Área del equipo</span>
-      <h2>Panel Administrador</h2>
-      <p class="lead" style="margin-inline:auto">Gestión de solicitudes, informes de transparencia, certificados y estadísticas.</p>
+      <span class="kicker" id="adminKicker">Área del equipo</span>
+      <h2 id="adminTitulo">Panel Administrador</h2>
+      <p class="lead" id="adminLead" style="margin-inline:auto">Gestión de solicitudes, informes de transparencia, certificados y estadísticas.</p>
+    </div>
+
+    <!-- Banner del nivel de acceso (lo llena app.js según la clave con la que se entró) -->
+    <div id="bannerModo" style="display:none;max-width:760px;margin:0 auto 1.4rem;border-radius:16px;padding:.9rem 1.2rem;font-size:.92rem;line-height:1.5" role="status" aria-live="polite">
+      <div style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between">
+        <strong id="bannerModoTexto" style="font-size:1rem"></strong>
+        <span style="display:flex;flex-wrap:wrap;gap:.5rem">
+          <button type="button" class="btn btn-ghost" id="btnSyncMov" style="font-size:.82rem;display:none">🔄 Sincronizar movimientos</button>
+          <button type="button" class="btn btn-ghost" id="btnCerrarSesionEquipo" style="font-size:.82rem;display:none">🔒 Cerrar sesión</button>
+        </span>
+      </div>
+      <div id="movSyncEstado" style="margin-top:.35rem;font-weight:600;font-size:.86rem"></div>
     </div>
 
     <!-- Publicar para todos (nube): fotos, videos y música visibles para los auspiciantes -->
-    <div id="nubeCard" style="max-width:760px;margin:0 auto 1.6rem;background:#EEF6FF;border:1.5px solid #4A90D9;border-radius:16px;padding:1.1rem 1.3rem;font-size:.9rem;line-height:1.55;color:#1f3a5c">
+    <div id="nubeCard" data-solo-admin style="max-width:760px;margin:0 auto 1.6rem;background:#EEF6FF;border:1.5px solid #4A90D9;border-radius:16px;padding:1.1rem 1.3rem;font-size:.9rem;line-height:1.55;color:#1f3a5c">
       <strong style="display:block;margin-bottom:.35rem;font-size:1rem">☁️ Publicar para todos los visitantes</strong>
       Lo que subes en este panel (fotos, portada, videos, música, aliados) se guarda primero <b>en este navegador</b>. Los visitantes solo ven los cambios <b>cuando tú pulsas “Publicar”</b>, y publicar <b>no borra nada sin avisarte</b>. La lista de auspiciantes y los movimientos de caja <b>no se publican</b>. Las fotos con <b>“Rostros protegidos”</b> se publican ya difuminadas; conserva tus originales.
       <div id="nubeEstado" style="margin:.7rem 0;font-weight:700"></div>
@@ -442,7 +454,7 @@
         <summary style="cursor:pointer;font-weight:700">¿Cómo se configura? (una sola vez, ~5 min)</summary>
         <ol style="margin:.6rem 0 0 1.2rem;padding:0">
           <li>Entra a <b>script.google.com</b> con la cuenta de Google de la Hermandad → <b>Proyecto nuevo</b>.</li>
-          <li>Pega el contenido del archivo <b>Publicador-Nube.gs</b>. Luego, en <i>Configuración del proyecto → Propiedades de la secuencia de comandos</i>, añade <code>CLAVE_ADMIN</code> con tu clave (la clave vive solo en el servidor, no en la página). Ejecuta la función <code>autorizar</code> una vez y acepta los permisos de Drive y Hojas de cálculo.</li>
+          <li>Pega el contenido del archivo <b>Publicador-Nube.gs</b>. Luego, en <i>Configuración del proyecto → Propiedades de la secuencia de comandos</i>, añade <code>CLAVE_ADMIN</code> con tu clave maestra y <code>CLAVE_EQUIPO</code> con la clave de registro del equipo (las claves viven solo en el servidor, no en la página). Luego ejecuta la función <code>autorizar</code>: crea la pestaña privada <code>Movimientos_Caja</code>. Ejecuta la función <code>autorizar</code> una vez y acepta los permisos de Drive y Hojas de cálculo.</li>
           <li><b>Implementar → Nueva implementación → Aplicación web</b>: ejecutar como <i>Yo</i>, acceso <i>Cualquier persona</i>. Acepta los permisos de Drive.</li>
           <li>Copia la URL (termina en <code>/exec</code>; si ya tenías el script, usa <i>Administrar implementaciones → lápiz → Nueva versión</i> y la URL no cambia), pégala arriba y pulsa <b>Guardar URL</b>, luego <b>Publicar cambios ahora</b>.</li>
           <li>Copia la línea de arriba al HTML y vuelve a subir la página a Google Sites <b>una sola vez</b>. Desde entonces, cada vez que pulses <i>Publicar</i> los visitantes verán lo nuevo sin tocar nada más.</li>
@@ -454,18 +466,18 @@
     <div id="generadorContenido" class="desbloqueado">
       <!-- Pestañas del panel -->
       <div class="admin-tabs" style="display:flex;flex-wrap:wrap;gap:.6rem;justify-content:center;margin-bottom:1.8rem">
-        <button class="btn btn-primary admin-tab active" data-tab="tab-solicitudes" type="button">📝 Solicitudes</button>
+        <button class="btn btn-primary admin-tab active" data-solo-admin data-tab="tab-solicitudes" type="button">📝 Solicitudes</button>
         <button class="btn btn-ghost admin-tab" data-tab="tab-informes" type="button">📊 Informes</button>
-        <button class="btn btn-ghost admin-tab" data-tab="tab-certificados" type="button">🏅 Certificados</button>
+        <button class="btn btn-ghost admin-tab" data-solo-admin data-tab="tab-certificados" type="button">🏅 Certificados</button>
         <button class="btn btn-ghost admin-tab" data-tab="tab-galeria" type="button">🖼️ Galería</button>
-        <button class="btn btn-ghost admin-tab" data-tab="tab-videos" type="button">🎬 Videos</button>
-        <button class="btn btn-ghost admin-tab" data-tab="tab-musica" type="button">🎵 Música</button>
-        <button class="btn btn-ghost admin-tab" data-tab="tab-aliados" type="button">🤝 Aliados</button>
-        <button class="btn btn-ghost admin-tab" data-tab="tab-estadisticas" type="button">📈 Estadísticas</button>
+        <button class="btn btn-ghost admin-tab" data-solo-admin data-tab="tab-videos" type="button">🎬 Videos</button>
+        <button class="btn btn-ghost admin-tab" data-solo-admin data-tab="tab-musica" type="button">🎵 Música</button>
+        <button class="btn btn-ghost admin-tab" data-solo-admin data-tab="tab-aliados" type="button">🤝 Aliados</button>
+        <button class="btn btn-ghost admin-tab" data-solo-admin data-tab="tab-estadisticas" type="button">📈 Estadísticas</button>
       </div>
 
       <!-- TAB: Solicitudes -->
-      <div class="admin-panel" id="tab-solicitudes">
+      <div class="admin-panel" id="tab-solicitudes" data-solo-admin>
         <div class="solicitud-box">
           <div class="solicitud-header">
             <h3>Carta de solicitud <span id="anioCarta">2025</span></h3>
@@ -507,13 +519,13 @@
       <div class="admin-panel" id="tab-informes" style="display:none">
         <div class="solicitud-box">
           <div class="solicitud-header" style="background:linear-gradient(135deg,var(--verde),var(--verde-osc))">
-            <h3>Control de ingresos, egresos y caja</h3>
-            <p>Registra donaciones, compras con factura (RIDE/XML) o gastos sin factura, y realiza el arqueo de caja</p>
+            <h3 id="infHeadTitulo">Control de ingresos, egresos y caja</h3>
+            <p id="infHeadTexto">Registra donaciones, compras con factura (RIDE/XML) o gastos sin factura, y realiza el arqueo de caja</p>
           </div>
           <div class="solicitud-body">
 
             <!-- Meta campaña pública -->
-            <div style="background:#FFF9F0;border:1.5px solid rgba(230,57,70,.15);border-radius:16px;padding:1.2rem 1.3rem;margin-bottom:1.5rem">
+            <div data-solo-admin style="background:#FFF9F0;border:1.5px solid rgba(230,57,70,.15);border-radius:16px;padding:1.2rem 1.3rem;margin-bottom:1.5rem">
               <h3 style="font-size:1.1rem;margin:0 0 .35rem">🎯 Meta Navidad 2026 (visible en la portada)</h3>
               <p style="font-size:.82rem;color:var(--gris);margin:0 0 .9rem">Actualiza estos números para motivar a nuevos auspiciantes. Se ven en la barra de progreso de la página.</p>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.7rem;align-items:end">
@@ -526,7 +538,7 @@
             </div>
 
             <!-- Resumen de caja: 3 tarjetas compactas -->
-            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem;margin-bottom:1rem">
+            <div data-solo-admin style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem;margin-bottom:1rem">
               <div style="background:rgba(27,154,170,.1);border-radius:14px;padding:1rem .9rem;text-align:center">
                 <div style="font-size:.72rem;font-weight:800;color:var(--verde-osc);text-transform:uppercase;letter-spacing:.06em">Ingresos</div>
                 <div id="cajaIngresos" style="font-family:Fraunces,serif;font-size:clamp(1.25rem,3vw,1.55rem);font-weight:700;color:var(--verde);line-height:1.2;margin-top:.25rem">$0.00</div>
@@ -542,7 +554,7 @@
             </div>
 
             <!-- Destino: desplegable compacto (no ocupa fila de las 3 tarjetas) -->
-            <details id="adminDistPresupuesto" style="background:#fff;border:1.5px solid rgba(27,154,170,.22);border-radius:14px;margin-bottom:1.5rem;overflow:hidden">
+            <details id="adminDistPresupuesto" data-solo-admin style="background:#fff;border:1.5px solid rgba(27,154,170,.22);border-radius:14px;margin-bottom:1.5rem;overflow:hidden">
               <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.85rem 1.1rem;font-weight:800;font-size:.95rem;color:var(--verde-osc);user-select:none">
                 <span>📊 Destino de la colaboración <span style="font-weight:600;font-size:.8rem;color:var(--gris)">(barras públicas)</span></span>
                 <span style="font-size:1.2rem;line-height:1;color:var(--verde)">▾</span>
@@ -555,7 +567,7 @@
             </details>
 
             <!-- Equipo responsable -->
-            <div style="background:#fff;border:1px solid rgba(45,42,38,.1);border-radius:16px;padding:1.2rem;margin-bottom:1.5rem">
+            <div data-solo-admin style="background:#fff;border:1px solid rgba(45,42,38,.1);border-radius:16px;padding:1.2rem;margin-bottom:1.5rem">
               <h3 style="font-size:1.1rem;margin-bottom:.3rem">👥 Responsables del equipo</h3>
               <p style="font-size:.82rem;color:var(--gris);margin-bottom:.8rem">Define quién recibe, gasta y aprueba. Aparecerán en cada movimiento, en el arqueo y en el PDF.</p>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.7rem;align-items:end">
@@ -581,8 +593,8 @@
               </div>
             </div>
 
-            <!-- Formulario de movimiento -->
-            <div style="background:var(--crema);border-radius:16px;padding:1.4rem;margin-bottom:1.5rem;border:1px solid rgba(45,42,38,.07)">
+            <!-- Formulario de movimiento (visible para Equipo y Administrador) -->
+            <div id="bloqueRegistroMov" style="background:var(--crema);border-radius:16px;padding:1.4rem;margin-bottom:1.5rem;border:1px solid rgba(45,42,38,.07)">
               <h3 style="font-size:1.1rem;margin-bottom:1rem">➕ Registrar movimiento</h3>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.9rem">
                 <div><label class="f-lb">Tipo</label><select id="movTipo" class="f-in"><option value="ingreso">Ingreso (donación / aporte)</option><option value="egreso">Egreso (compra / gasto)</option></select></div>
@@ -592,7 +604,7 @@
               </div>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.9rem;margin-top:.9rem">
                 <div><label class="f-lb">Responsable del movimiento *</label><select id="movResp" class="f-in"></select></div>
-                <div><label class="f-lb">Aprobado por (obligatorio en egresos)</label><select id="movAprob" class="f-in"></select></div>
+                <div><label class="f-lb" id="lblMovAprob">Aprobado por (obligatorio en egresos)</label><select id="movAprob" class="f-in"></select></div>
                 <div><label class="f-lb">Método de pago / cobro</label><select id="movMetodo" class="f-in"><option>Efectivo</option><option>Transferencia</option><option>Depósito</option><option>Cheque</option><option>Tarjeta</option></select></div>
                 <div><label class="f-lb">Respaldo</label><select id="movRespaldo" class="f-in"><option>Factura / RIDE</option><option>Recibo o comprobante</option><option>Sin respaldo</option></select></div>
               </div>
@@ -620,13 +632,13 @@
             </div>
 
             <!-- Lista de movimientos -->
-            <div style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between;margin-bottom:.8rem"><h3 style="font-size:1.1rem;margin:0">Movimientos registrados</h3><div style="display:flex;gap:.5rem;flex-wrap:wrap"><select id="filtroTipo" class="f-in" style="width:auto;padding:.45rem .7rem"><option value="">Todos</option><option value="ingreso">Ingresos</option><option value="egreso">Egresos</option></select><select id="filtroResp" class="f-in" style="width:auto;padding:.45rem .7rem"></select></div></div>
-            <div id="listaMovimientos" style="max-height:320px;overflow-y:auto;margin-bottom:1.5rem">
+            <div data-solo-admin style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between;margin-bottom:.8rem"><h3 style="font-size:1.1rem;margin:0">Movimientos registrados</h3><div style="display:flex;gap:.5rem;flex-wrap:wrap"><select id="filtroTipo" class="f-in" style="width:auto;padding:.45rem .7rem"><option value="">Todos</option><option value="ingreso">Ingresos</option><option value="egreso">Egresos</option></select><select id="filtroResp" class="f-in" style="width:auto;padding:.45rem .7rem"></select></div></div>
+            <div id="listaMovimientos" data-solo-admin style="max-height:320px;overflow-y:auto;margin-bottom:1.5rem">
               <p style="color:var(--gris);font-size:.9rem">Aún no hay movimientos. Registra el primero arriba.</p>
             </div>
 
             <!-- Arqueo / Cierre de caja -->
-            <div style="background:#fff;border:2px solid var(--dorado);border-radius:16px;padding:1.4rem">
+            <div data-solo-admin style="background:#fff;border:2px solid var(--dorado);border-radius:16px;padding:1.4rem">
               <h3 style="font-size:1.1rem;margin-bottom:.6rem">🧮 Arqueo y cierre de caja</h3>
               <p style="font-size:.88rem;color:var(--gris);margin-bottom:1rem">Compara el saldo del sistema con el efectivo físico contado.</p>
               <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.9rem;align-items:end">
@@ -680,7 +692,7 @@
             <p>Organiza fotos por visita o sector. Carga una o muchas a la vez. Elige foto por foto cuáles llevan rostros difuminados y cuáles se muestran nítidas.</p>
           </div>
           <div class="solicitud-body">
-            <div style="background:#fff;border-radius:16px;padding:1.2rem;margin-bottom:1.4rem;border:1px solid rgba(45,42,38,.08)">
+            <div data-solo-admin style="background:#fff;border-radius:16px;padding:1.2rem;margin-bottom:1.4rem;border:1px solid rgba(45,42,38,.08)">
               <h4 style="margin:0 0 .4rem;font-size:1rem">✨ Fotos destacadas (intriga)</h4>
               <p style="font-size:.85rem;color:var(--gris);margin:0 0 1rem">Estas 6 fotos se ven primero en la galería pública para invitar a mirar. Arrastra o haz clic en cada espacio.</p>
               <div id="adminDestacadas" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.8rem"></div>
@@ -707,9 +719,10 @@
             <div id="adminProyectosLista"></div>
             <div style="margin-top:1.2rem;display:flex;flex-wrap:wrap;gap:.7rem">
               <button class="btn btn-primary" type="button" id="btnGuardarYVer">💾 Guardar cambios y ver en la página</button>
-              <button class="btn btn-ghost" type="button" id="btnResetGaleria">↺ Borrar proyectos</button>
+              <button class="btn btn-ghost" type="button" id="btnResetGaleria" data-solo-admin>↺ Borrar proyectos</button>
             </div>
             <p style="font-size:.82rem;color:var(--gris);margin-top:.7rem">Al guardar se actualiza la galería pública al instante. Si no ves un cambio, usa el botón o recarga la página.</p>
+            <div data-solo-admin>
             <hr style="margin:1.8rem 0;border:none;border-top:1px solid rgba(45,42,38,.1)">
             <h4 style="margin:0 0 .6rem;font-size:1.05rem">🖼️ Imagen del recuadro del inicio (hero)</h4>
             <p style="font-size:.85rem;color:var(--gris);margin-bottom:.7rem">Esta es la foto grande del marco de colores en la portada.</p>
@@ -733,12 +746,13 @@
             </div>
             <button class="btn btn-ghost" type="button" id="btnResetHero2" style="margin-top:.6rem">Quitar segunda imagen</button>
             <p style="font-size:.82rem;color:var(--gris);margin-top:.7rem">Después de subir, cambiar o quitar una imagen, pulsa “Publicar cambios ahora” (tarjeta ☁️) para que la vean los visitantes.</p>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- TAB: Videos -->
-      <div class="admin-panel" id="tab-videos" style="display:none">
+      <div class="admin-panel" id="tab-videos" data-solo-admin style="display:none">
         <div class="solicitud-box">
           <div class="solicitud-header" style="background:linear-gradient(135deg,#1a5f7a,#0d3b4c)">
             <h3>Videos de YouTube</h3>
@@ -765,7 +779,7 @@
       </div>
 
       <!-- TAB: Música -->
-      <div class="admin-panel" id="tab-musica" style="display:none">
+      <div class="admin-panel" id="tab-musica" data-solo-admin style="display:none">
         <div class="solicitud-box">
           <div class="solicitud-header" style="background:linear-gradient(135deg,var(--pino),var(--pino-osc))">
             <h3>Música y audios navideños</h3>
@@ -793,7 +807,7 @@
       </div>
 
       <!-- TAB: Aliados (sección pública) -->
-      <div class="admin-panel" id="tab-aliados" style="display:none">
+      <div class="admin-panel" id="tab-aliados" data-solo-admin style="display:none">
         <div class="solicitud-box">
           <div class="solicitud-header" style="background:linear-gradient(135deg,#147A8A,#0d5a66)">
             <h3>Aliados del corazón</h3>
@@ -837,7 +851,7 @@
       </div>
 
       <!-- TAB: Estadísticas -->
-      <div class="admin-panel" id="tab-estadisticas" style="display:none">
+      <div class="admin-panel" id="tab-estadisticas" data-solo-admin style="display:none">
         <div class="solicitud-box">
           <div class="solicitud-header">
             <h3>Estadísticas de visitas</h3>
@@ -857,7 +871,7 @@
       </div>
 
       <!-- TAB: Certificados -->
-      <div class="admin-panel" id="tab-certificados" style="display:none">
+      <div class="admin-panel" id="tab-certificados" data-solo-admin style="display:none">
         <div class="solicitud-box">
           <div class="solicitud-header" style="background:linear-gradient(135deg,var(--dorado),#e09b00)">
             <h3 style="color:#2D2A26">Reconocimientos digitales</h3>
@@ -938,9 +952,9 @@
 <div class="modal-overlay" id="modalClave">
   <div class="modal-box">
     <h3>🔑 Acceso Administrador</h3>
-    <p>Introduce la clave del equipo para entrar al panel de gestión.</p>
+    <p>Introduce tu clave de acceso: la <b>Clave Maestra</b> (administrador) o la <b>Clave de Registro</b> (equipo).</p>
     <div class="modal-error" id="modalError">Clave incorrecta. Intenta de nuevo.</div>
-    <input type="password" id="inputClave" name="clave_admin_local" value="" placeholder="Ingresa la clave de administrador" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input type="password" id="inputClave" name="clave_admin_local" value="" placeholder="Ingresa tu clave de acceso" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div class="modal-actions">
       <button class="btn btn-ghost" id="btnCerrarModal" type="button">Cancelar</button>
       <button class="btn btn-primary" id="btnValidarClave" type="button">Entrar</button>

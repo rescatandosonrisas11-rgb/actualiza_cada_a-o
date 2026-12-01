@@ -8,6 +8,11 @@
  *     y entrega un token de sesión que caduca a las 2 horas.
  *  3) Registra métricas anónimas de visitas en la hoja "KPI_Visitas" y las resume
  *     para la pestaña "📈 Estadísticas" del panel.
+ *  4) ACCESO EN DOS NIVELES:
+ *       · CLAVE_ADMIN  → Clave Maestra (rol "admin"): todo el panel, historial de caja, aprobaciones.
+ *       · CLAVE_EQUIPO → Clave de Registro (rol "equipo"): solo registrar movimientos de caja.
+ *  5) Guarda cada movimiento de caja que registra el equipo en la pestaña PRIVADA "Movimientos_Caja"
+ *     de la misma hoja de cálculo. Solo el rol "admin" puede leer el historial consolidado.
  *
  * CONFIGURACIÓN (una sola vez, ~7 minutos):
  *  1. Entra a https://script.google.com con la cuenta de Google de la Hermandad.
@@ -16,6 +21,9 @@
  *     de comandos" → "Añadir propiedad":
  *         Propiedad: CLAVE_ADMIN        Valor: (una clave NUEVA y larga; no uses la antigua)
  *     La clave NO se escribe en este código ni en la página web.
+ *     (Opcional) Propiedad: CLAVE_EQUIPO   Valor: la clave que usarán las 7 personas del equipo.
+ *     Si no la creas, la función "autorizar" la crea con el valor provisional "equipo2026":
+ *     CÁMBIALA en las propiedades del script apenas termines de configurar.
  *  3. En el editor, elige la función "autorizar" y pulsa "Ejecutar". Acepta los permisos de
  *     Drive y Hojas de cálculo (se crea la hoja de KPI automáticamente).
  *  4. "Implementar" → "Administrar implementaciones" → lápiz → Versión: "Nueva versión" →
@@ -23,7 +31,9 @@
  *     Ejecutar como: Yo · Quién tiene acceso: Cualquier persona.) La URL /exec no cambia.
  *
  * Prueba rápida: abre la URL /exec en el navegador; debe mostrar {"ok":true,...}.
- * Para cambiar la clave: edita la propiedad CLAVE_ADMIN. Para cerrar todas las sesiones
+ * Después de pegar esta versión: ejecuta "autorizar" otra vez (crea CLAVE_EQUIPO y la pestaña
+ * Movimientos_Caja) y publica una NUEVA VERSIÓN de la implementación.
+ * Para cambiar las claves: edita CLAVE_ADMIN / CLAVE_EQUIPO. Para cerrar todas las sesiones
  * abiertas: ejecuta la función "cerrarTodasLasSesiones".
  */
 
@@ -40,7 +50,18 @@ const CLAVES_PERMITIDAS = ['hero_img_v1', 'hero2_img_v1', 'destacadas_v1', 'proy
 const SESION_MS = 2 * 60 * 60 * 1000;             // el token dura 2 horas
 const MAX_FALLOS = 3;                             // intentos fallidos consecutivos
 const BLOQUEO_MS = 5 * 60 * 1000;                 // bloqueo de 5 minutos
-const MAX_SESIONES = 10;
+const MAX_SESIONES = 30;                          // admin + equipo (7 personas, varios dispositivos)
+const CLAVE_EQUIPO_DEFECTO = 'equipo2026';        // solo se usa si CLAVE_EQUIPO no existe (la crea autorizar())
+
+// Movimientos de caja
+const HOJA_MOV = 'Movimientos_Caja';
+const MOV_ENCABEZADOS = ['ID', 'FechaRegistro', 'RolUsuario', 'Tipo', 'FechaMovimiento', 'Monto', 'Categoria',
+  'Responsable', 'AprobadoPor', 'MetodoPago', 'Respaldo', 'ProveedorDonante', 'RucCedula', 'Descripcion',
+  'NumFactura', 'Observaciones'];
+const MOV_COLS = MOV_ENCABEZADOS.length;          // 16
+const MOV_MAX_POR_MINUTO = 90;                    // tope global anti-spam
+const MOV_MAX_FILAS = 20000;                      // filas que puede devolver listarMovimientos
+const MOV_MAX_LOTE = 200;                         // movimientos por petición de importar/actualizar
 
 // KPI
 const HOJA_KPI = 'KPI_Visitas';
@@ -74,6 +95,7 @@ function doGet(e) {
       if (!sesionValida_(q.token)) {
         return respuesta_({ ok: false, codigo: 'SESION', error: 'Sesión no válida o vencida. Vuelve a entrar al panel.' });
       }
+      if (rolDeToken_(q.token) !== 'admin') return respuesta_(sinPermiso_());
       return respuesta_(estadisticasSeguras_());
     }
     const cache = CacheService.getScriptCache();
@@ -101,7 +123,8 @@ function cuerpoPost_(e) {
 
 /**
  * Escritura. Rutas públicas: "kpi" (métricas anónimas) y "verificarClave".
- * Todo lo demás exige un token de sesión válido.
+ * Todo lo demás exige un token de sesión válido. Con token de rol "equipo" solo se permiten
+ * "ping", "cerrarSesion" y "guardarMovimiento"; el resto exige rol "admin".
  */
 function doPost(e) {
   try {
@@ -114,8 +137,20 @@ function doPost(e) {
     if (!sesionValida_(p.token)) {
       return respuesta_({ ok: false, codigo: 'SESION', error: 'Sesión no válida o vencida. Vuelve a entrar al panel.' });
     }
-    if (a === 'ping') return respuesta_({ ok: true });
+    const rol = rolDeToken_(p.token);
+    if (!rol) return respuesta_({ ok: false, codigo: 'SESION', error: 'Sesión sin nivel de acceso. Vuelve a entrar al panel.' });
+
+    // Acciones permitidas para ambos niveles (equipo y admin)
+    if (a === 'ping') return respuesta_({ ok: true, rol: rol });
     if (a === 'cerrarSesion') return respuesta_(cerrarSesion_(p.token));
+    if (a === 'guardarMovimiento') return respuesta_(guardarMovimiento_(p, rol));
+
+    // Todo lo demás es EXCLUSIVO de la Clave Maestra
+    if (rol !== 'admin') return respuesta_(sinPermiso_());
+    if (a === 'listarMovimientos') return respuesta_(listarMovimientos_());
+    if (a === 'importarMovimientos') return respuesta_(importarMovimientos_(p));
+    if (a === 'actualizarMovimientos') return respuesta_(actualizarMovimientos_(p));
+    if (a === 'eliminarMovimiento') return respuesta_(eliminarMovimiento_(p));
     if (a === 'subir') return respuesta_(subirArchivo_(p));
     if (a === 'guardar') return respuesta_(guardarContenido_(p));
     if (a === 'restaurar') return respuesta_(restaurarAnterior_());
@@ -126,6 +161,11 @@ function doPost(e) {
     Logger.log('doPost: ' + err);
     return respuesta_({ ok: false, error: 'Error interno' });
   }
+}
+
+/** Respuesta estándar cuando el nivel de acceso no permite la acción. */
+function sinPermiso_() {
+  return { ok: false, codigo: 'PERMISO', error: 'Tu nivel de acceso (Registro) no permite esta acción. Solo la Clave Maestra.' };
 }
 
 /** Estadísticas que SIEMPRE devuelven un objeto (nunca una página de error HTML de Google). */
@@ -160,8 +200,9 @@ function iguales_(a, b) {
 }
 
 /**
- * Valida la clave contra la propiedad privada CLAVE_ADMIN del script.
- * 3 fallos seguidos → bloqueo de 5 minutos. Si es correcta, devuelve un token con expiración.
+ * Valida la clave contra las propiedades privadas CLAVE_ADMIN (rol "admin") y CLAVE_EQUIPO (rol "equipo").
+ * 3 fallos seguidos → bloqueo de 5 minutos. Si es correcta, devuelve un token con expiración y el rol.
+ * El rol del token se guarda en CacheService (rápido) y en la propiedad SESIONES_ROL (respaldo).
  */
 function verificarClave(clave) {
   const lock = LockService.getScriptLock();
@@ -176,10 +217,21 @@ function verificarClave(clave) {
     }
     if (est.hasta && ahora >= est.hasta) est = { fallos: 0, hasta: 0 };
 
-    const real = String(props.getProperty('CLAVE_ADMIN') || '').trim();
-    if (!real) return { ok: false, error: 'El servidor aún no tiene clave configurada (propiedad CLAVE_ADMIN).' };
+    const realAdmin = String(props.getProperty('CLAVE_ADMIN') || '').trim();
+    const realEquipo = String(props.getProperty('CLAVE_EQUIPO') || '').trim();
+    if (!realAdmin && !realEquipo) {
+      return { ok: false, sinConfigurar: true, error: 'El servidor aún no tiene clave configurada (propiedad CLAVE_ADMIN).' };
+    }
 
-    if (typeof clave !== 'string' || !clave || clave.length > 200 || !iguales_(clave, real)) {
+    let rol = '';
+    if (typeof clave === 'string' && clave && clave.length <= 200) {
+      // Se comparan ambas sin cortar el flujo; si coincidieran, manda la Clave Maestra.
+      const esAdmin = !!realAdmin && iguales_(clave, realAdmin);
+      const esEquipo = !!realEquipo && iguales_(clave, realEquipo);
+      rol = esAdmin ? 'admin' : (esEquipo ? 'equipo' : '');
+    }
+
+    if (!rol) {
       est.fallos = (est.fallos || 0) + 1;
       Utilities.sleep(700);
       if (est.fallos >= MAX_FALLOS) {
@@ -193,14 +245,33 @@ function verificarClave(clave) {
 
     props.deleteProperty('LOGIN_ESTADO');
     const token = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    const h = huella_(token);
     let ses = leerJson_(props.getProperty('SESIONES'), {});
+    let roles = leerJson_(props.getProperty('SESIONES_ROL'), {});
     Object.keys(ses).forEach(k => { if (ses[k] <= ahora) delete ses[k]; });
     const claves = Object.keys(ses).sort((a, b) => ses[a] - ses[b]);
     while (claves.length >= MAX_SESIONES) delete ses[claves.shift()];
-    ses[huella_(token)] = ahora + SESION_MS;
+    ses[h] = ahora + SESION_MS;
+    roles[h] = rol;
+    Object.keys(roles).forEach(k => { if (!ses[k]) delete roles[k]; });
     props.setProperty('SESIONES', JSON.stringify(ses));
-    return { ok: true, token: token, expira: ahora + SESION_MS, vigenciaMs: SESION_MS };
+    props.setProperty('SESIONES_ROL', JSON.stringify(roles));
+    try { CacheService.getScriptCache().put('rol_' + h, rol, 21600); } catch (e) { /* queda el respaldo en propiedades */ }
+    return { ok: true, token: token, rol: rol, expira: ahora + SESION_MS, vigenciaMs: SESION_MS };
   } finally { lock.releaseLock(); }
+}
+
+/** Rol ("admin" | "equipo") asociado a un token ya validado, o '' si no se conoce. */
+function rolDeToken_(token) {
+  if (typeof token !== 'string' || !token) return '';
+  const h = huella_(token);
+  let rol = '';
+  try { rol = String(CacheService.getScriptCache().get('rol_' + h) || ''); } catch (e) { rol = ''; }
+  if (rol !== 'admin' && rol !== 'equipo') {
+    const roles = leerJson_(props_().getProperty('SESIONES_ROL'), {});
+    rol = String(roles[h] || '');
+  }
+  return (rol === 'admin' || rol === 'equipo') ? rol : '';
 }
 
 function sesionValida_(token) {
@@ -214,21 +285,32 @@ function cerrarSesion_(token) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return { ok: true };
   try {
+    const h = huella_(token);
     const ses = leerJson_(props_().getProperty('SESIONES'), {});
-    delete ses[huella_(token)];
+    delete ses[h];
     props_().setProperty('SESIONES', JSON.stringify(ses));
+    const roles = leerJson_(props_().getProperty('SESIONES_ROL'), {});
+    delete roles[h];
+    props_().setProperty('SESIONES_ROL', JSON.stringify(roles));
+    try { CacheService.getScriptCache().remove('rol_' + h); } catch (e) {}
   } finally { lock.releaseLock(); }
   return { ok: true };
 }
 
 /** Ejecutar a mano desde el editor si sospechas que alguien tuvo acceso. */
-function cerrarTodasLasSesiones() { props_().deleteProperty('SESIONES'); props_().deleteProperty('LOGIN_ESTADO'); }
+function cerrarTodasLasSesiones() { props_().deleteProperty('SESIONES'); props_().deleteProperty('SESIONES_ROL'); props_().deleteProperty('LOGIN_ESTADO'); }
 
 /** Ejecutar una vez desde el editor para conceder permisos y crear la carpeta y la hoja de KPI. */
 function autorizar() {
   carpeta_();
   const sh = hojaKpi_();
-  Logger.log('Listo. Hoja de KPI: ' + sh.getParent().getUrl());
+  // Clave de Registro del equipo: se crea con un valor provisional si aún no existe.
+  if (!String(props_().getProperty('CLAVE_EQUIPO') || '').trim()) {
+    props_().setProperty('CLAVE_EQUIPO', CLAVE_EQUIPO_DEFECTO);
+    Logger.log('Se creó CLAVE_EQUIPO con el valor provisional "' + CLAVE_EQUIPO_DEFECTO + '". Cámbiala en Propiedades del script.');
+  }
+  hojaMov_();   // crea la pestaña privada Movimientos_Caja
+  Logger.log('Listo. Hoja de cálculo: ' + sh.getParent().getUrl() + ' (pestañas KPI_Visitas y ' + HOJA_MOV + ').');
 }
 
 /* =========================================================================
@@ -352,12 +434,178 @@ function leerContenido_() {
 }
 
 /* =========================================================================
+ *  MOVIMIENTOS DE CAJA (pestaña privada "Movimientos_Caja")
+ *  · guardarMovimiento      → rol "equipo" y "admin" (agrega una fila).
+ *  · listarMovimientos      → SOLO "admin".
+ *  · importarMovimientos / actualizarMovimientos / eliminarMovimiento → SOLO "admin".
+ *  La hoja no se publica: solo este script (que corre como el dueño) la lee o escribe.
+ * ========================================================================= */
+
+function hojaMov_() {
+  const ss = libro_();
+  let sh = ss.getSheetByName(HOJA_MOV);
+  if (!sh) {
+    sh = ss.insertSheet(HOJA_MOV);
+    sh.getRange(1, 1, 1, MOV_COLS).setValues([MOV_ENCABEZADOS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange('A:E').setNumberFormat('@');         // texto plano: fechas e ID no se transforman
+    sh.getRange('G:P').setNumberFormat('@');         // RUC/cédula con ceros y nada se interpreta como fórmula
+    sh.getRange('F:F').setNumberFormat('0.00');
+  }
+  return sh;
+}
+
+function textoMov_(v, max) { return celdaSegura_(v, max); }
+function fechaIsoDia_(v) {
+  const t = String(v || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(t) ? t : '';
+}
+
+/**
+ * Valida y normaliza un movimiento. Devuelve la fila (16 columnas) o null si no es válido.
+ * rolRegistro: rol de quien lo envía. El rol "equipo" NO puede aprobar egresos: AprobadoPor queda vacío
+ * (pendiente de aprobación por el administrador).
+ */
+function filaMovimiento_(m, rolRegistro, opciones) {
+  if (!m || typeof m !== 'object') return null;
+  const id = String(m.id || '');
+  if (!/^[A-Za-z0-9\-]{8,64}$/.test(id)) return null;
+  const tipo = m.tipo === 'ingreso' ? 'ingreso' : (m.tipo === 'egreso' ? 'egreso' : '');
+  if (!tipo) return null;
+  const monto = Math.round(Number(m.monto) * 100) / 100;
+  if (!isFinite(monto) || monto <= 0 || monto > 1000000) return null;
+  const hoy = Utilities.formatDate(new Date(), KPI_ZONA, 'yyyy-MM-dd');
+  const fecha = fechaIsoDia_(m.fecha) || hoy;
+  let registro = new Date().toISOString();
+  if (opciones && opciones.conservarRegistro && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(String(m.registradoEn || ''))) registro = String(m.registradoEn);
+  const aprobado = rolRegistro === 'admin' ? textoMov_(m.aprobadoPor, 80) : '';
+  return [
+    id, registro, rolRegistro, tipo, fecha, monto,
+    textoMov_(m.categoria, 80), textoMov_(m.responsable, 80), aprobado, textoMov_(m.metodo, 40),
+    textoMov_(m.respaldo, 40), textoMov_(m.tercero, 120), textoMov_(m.ruc, 30), textoMov_(m.descripcion, 300),
+    textoMov_(m.factura, 60), textoMov_(m.observaciones, 300)
+  ];
+}
+
+/** Mapa ID → número de fila (1 = encabezado). */
+function indiceMov_(sh) {
+  const ultima = sh.getLastRow(), mapa = {};
+  if (ultima < 2) return mapa;
+  sh.getRange(2, 1, ultima - 1, 1).getValues().forEach((r, i) => { mapa[String(r[0])] = i + 2; });
+  return mapa;
+}
+
+function topeMov_() {
+  const cache = CacheService.getScriptCache();
+  const clave = 'mov_' + Math.floor(Date.now() / 60000);
+  const n = Number(cache.get(clave) || 0);
+  if (n >= MOV_MAX_POR_MINUTO) return false;
+  cache.put(clave, String(n + 1), 120);
+  return true;
+}
+
+function agregarFilas_(sh, filas) {
+  if (!filas.length) return;
+  const ultima = sh.getLastRow();
+  if (ultima + filas.length > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), filas.length + 500);
+  sh.getRange(ultima + 1, 1, filas.length, MOV_COLS).setValues(filas);
+}
+
+/** Registra UN movimiento (equipo o admin). Es idempotente: si el ID ya existe responde ok sin duplicar. */
+function guardarMovimiento_(p, rol) {
+  if (!topeMov_()) return { ok: false, error: 'Demasiados registros en poco tiempo. Intenta de nuevo en un minuto.' };
+  const fila = filaMovimiento_(p.movimiento, rol, null);
+  if (!fila) return { ok: false, error: 'Movimiento no válido (revisa tipo, monto y datos).' };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return { ok: false, error: 'Servidor ocupado. Intenta de nuevo.' };
+  try {
+    const sh = hojaMov_();
+    if (indiceMov_(sh)[fila[0]]) return { ok: true, id: fila[0], duplicado: true };
+    agregarFilas_(sh, [fila]);
+    return { ok: true, id: fila[0] };
+  } finally { lock.releaseLock(); }
+}
+
+/** SOLO admin. Sube a la central movimientos que el administrador tenía solo en su navegador. */
+function importarMovimientos_(p) {
+  const lista = Array.isArray(p.movimientos) ? p.movimientos.slice(0, MOV_MAX_LOTE) : [];
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { ok: false, error: 'Servidor ocupado. Intenta de nuevo.' };
+  try {
+    const sh = hojaMov_();
+    const idx = indiceMov_(sh), nuevas = [], ids = [];
+    let omitidos = 0;
+    lista.forEach(m => {
+      const fila = filaMovimiento_(m, 'admin', { conservarRegistro: true });
+      if (!fila) { omitidos++; return; }
+      if (idx[fila[0]]) { ids.push(fila[0]); return; }   // ya estaba en la central
+      idx[fila[0]] = -1;
+      nuevas.push(fila); ids.push(fila[0]);
+    });
+    agregarFilas_(sh, nuevas);
+    return { ok: true, agregados: nuevas.length, ids: ids, omitidos: omitidos };
+  } finally { lock.releaseLock(); }
+}
+
+/** SOLO admin. Devuelve todos los movimientos consolidados (equipo + admin). */
+function listarMovimientos_() {
+  const sh = hojaMov_();
+  const ultima = sh.getLastRow();
+  if (ultima < 2) return { ok: true, total: 0, movimientos: [], hoja: sh.getParent().getUrl() };
+  const desde = Math.max(2, ultima - MOV_MAX_FILAS + 1);
+  const t = s => String(s == null ? '' : s).replace(/^'/, '');
+  const filas = sh.getRange(desde, 1, ultima - desde + 1, MOV_COLS).getValues();
+  const movimientos = filas.filter(r => r[0] !== '').map(r => ({
+    id: t(r[0]), fechaRegistro: t(r[1]), rol: t(r[2]), tipo: t(r[3]), fecha: t(r[4]), monto: Number(r[5]) || 0,
+    categoria: t(r[6]), responsable: t(r[7]), aprobadoPor: t(r[8]), metodo: t(r[9]), respaldo: t(r[10]),
+    tercero: t(r[11]), ruc: t(r[12]), descripcion: t(r[13]), factura: t(r[14]), observaciones: t(r[15])
+  }));
+  return { ok: true, total: movimientos.length, movimientos: movimientos, hoja: sh.getParent().getUrl() };
+}
+
+/** SOLO admin. Reemplaza los datos (no el ID, la fecha de registro ni el rol de origen) de movimientos existentes. */
+function actualizarMovimientos_(p) {
+  const lista = Array.isArray(p.movimientos) ? p.movimientos.slice(0, MOV_MAX_LOTE) : [];
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) return { ok: false, error: 'Servidor ocupado. Intenta de nuevo.' };
+  try {
+    const sh = hojaMov_();
+    const idx = indiceMov_(sh);
+    let actualizados = 0;
+    lista.forEach(m => {
+      const fila = filaMovimiento_(m, 'admin', null);
+      if (!fila) return;
+      const nroFila = idx[fila[0]];
+      if (!nroFila || nroFila < 2) return;
+      sh.getRange(nroFila, 4, 1, MOV_COLS - 3).setValues([fila.slice(3)]);   // columnas D..P
+      actualizados++;
+    });
+    return { ok: true, actualizados: actualizados };
+  } finally { lock.releaseLock(); }
+}
+
+/** SOLO admin. Elimina un movimiento por ID. */
+function eliminarMovimiento_(p) {
+  const id = String(p.id || '');
+  if (!/^[A-Za-z0-9\-]{8,64}$/.test(id)) return { ok: false, error: 'ID no válido' };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return { ok: false, error: 'Servidor ocupado. Intenta de nuevo.' };
+  try {
+    const sh = hojaMov_();
+    const nroFila = indiceMov_(sh)[id];
+    if (nroFila && nroFila >= 2) sh.deleteRow(nroFila);
+    return { ok: true, eliminado: !!nroFila };
+  } finally { lock.releaseLock(); }
+}
+
+/* =========================================================================
  *  KPI ANÓNIMOS (hoja "KPI_Visitas")
  *  Sin cookies, sin IP, sin identificadores personales. Un ID aleatorio por visita
  *  solo sirve para actualizar la misma fila cuando el visitante vuelve a la pestaña.
  * ========================================================================= */
 
-function hojaKpi_() {
+/** Libro de cálculo del proyecto (KPI + Movimientos_Caja). Lo crea la primera vez. */
+function libro_() {
   const props = props_();
   let ss = null;
   const id = props.getProperty('KPI_SHEET_ID');
@@ -366,6 +614,11 @@ function hojaKpi_() {
     ss = SpreadsheetApp.create('Rescatando una Sonrisa - KPI');
     props.setProperty('KPI_SHEET_ID', ss.getId());
   }
+  return ss;
+}
+
+function hojaKpi_() {
+  const ss = libro_();
   let sh = ss.getSheetByName(HOJA_KPI);
   if (!sh) {
     sh = ss.insertSheet(HOJA_KPI);
