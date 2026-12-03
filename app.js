@@ -430,7 +430,7 @@ async function nubePublicar(say) {
 
     // Videos, aliados, meta
     datos.videos_v1 = JSON.stringify(loadVideos().map(v => ({ ...v, yt: (ytParse(v.yt) || {}).embed || '' })));
-    datos.aliados_publicos_v1 = JSON.stringify(loadAliados());
+    datos.aliados_publicos_v1 = JSON.stringify(aliadosParaPublicar());   // solo nombre/desc: sin correo ni teléfono
     datos.meta_campana_2026 = JSON.stringify(loadMeta());
 
     if (prog.faltan.length && !confirm('⚠️ En este equipo no se encontraron ' + prog.faltan.length + ' foto(s):\n' + prog.faltan.slice(0, 8).map(x => '• ' + x).join('\n') + '\n\nSi sigues, se QUITARÁN de la web.\n\n¿Continuar?')) throw _nubeCancelada();
@@ -471,7 +471,8 @@ function nubeTraer() {
   let n = 0;
   NUBE_CLAVES.forEach(k => {
     if (!Object.prototype.hasOwnProperty.call(NUBE.datos, k)) return;
-    const v = NUBE.datos[k];
+    let v = NUBE.datos[k];
+    if (k === 'aliados_publicos_v1' && typeof v === 'string' && v) v = _aliadosConContactosLocales(v);   // conserva correos/teléfonos locales
     if (v === '' || v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
     n++;
   });
@@ -4926,12 +4927,13 @@ Promise.resolve()
    ALIADOS PÚBLICOS (sección Aliados de la web)
    ============================================================ */
 const ALIADOS_DEFAULT = [
-  { id: 'a1', nombre: 'Javtefa Consulting', desc: 'CPA Henry Rubio & Tlga. Maricela Sánchez', email: 'javtefaconsulting@gmail.com', telefono: '0990556585' },
-  { id: 'a2', nombre: 'Familia Hinojosa & Rubio', desc: 'Corazón de la hermandad', email: '', telefono: '' },
-  { id: 'a3', nombre: 'CJM & Asociados', desc: 'Aliados solidarios', email: '', telefono: '' },
-  { id: 'a4', nombre: 'Altura & Sabor', desc: 'Sabor que se comparte', email: '', telefono: '' },
-  { id: 'a5', nombre: 'Vidrio Templado Acero Inox', desc: 'Mjg · Quito y alrededores', email: '', telefono: '0989253305' }
+  { id: 'a1', fijo: true, nombre: 'Javtefa Consulting', desc: 'CPA Henry Rubio & Tlga. Maricela Sánchez', email: 'javtefaconsulting@gmail.com', telefono: '0990556585' },
+  { id: 'a2', fijo: true, nombre: 'Familia Hinojosa & Rubio', desc: 'Corazón de la hermandad', email: '', telefono: '' },
+  { id: 'a3', fijo: true, nombre: 'CJM & Asociados', desc: 'Aliados solidarios', email: '', telefono: '' },
+  { id: 'a4', fijo: true, nombre: 'Altura & Sabor', desc: 'Sabor que se comparte', email: '', telefono: '' },
+  { id: 'a5', fijo: true, nombre: 'Vidrio Templado Acero Inox', desc: 'Mjg · Quito y alrededores', email: '', telefono: '0989253305' }
 ];
+const ALIADOS_FIJOS_IDS = ['a1', 'a2', 'a3', 'a4', 'a5'];
 function loadAliados() {
   try {
     const raw = nubeGet('aliados_publicos_v1');
@@ -4943,7 +4945,7 @@ function loadAliados() {
     const d = JSON.parse(raw);
     if (Array.isArray(d) && d.length) {
       // Migrar registros viejos sin email/telefono
-      return d.map(a => ({ email: '', telefono: '', ...a }));
+      return d.map(a => ({ email: '', telefono: '', ...a, fijo: a.fijo === true || ALIADOS_FIJOS_IDS.includes(a.id) }));
     }
   } catch (_) {}
   return ALIADOS_DEFAULT.map(x => ({ ...x }));
@@ -4951,6 +4953,107 @@ function loadAliados() {
 function saveAliados(list) {
   nubeMarcarCambios();
   localStorage.setItem('aliados_publicos_v1', JSON.stringify(list));
+}
+
+/* ---------- Aliados ↔ Auspiciantes (Carta de solicitud 2026) ---------- */
+/** Lo que se publica para TODOS los dispositivos: solo id, nombre, descripción y marca "fijo" (nunca correo ni teléfono). */
+function aliadosParaPublicar() {
+  return loadAliados().map(a => {
+    const o = { id: a.id, nombre: a.nombre, desc: a.desc || '' };
+    if (a.fijo) o.fijo = true;
+    return o;
+  });
+}
+function _claveNombre(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+/** Mismo aliado si el nombre coincide, o si uno empieza con el otro ("Vidrio Templado Acero Inox" / "… Inox Mjg"). */
+function mismoNombreAliado(a, b) {
+  const x = _claveNombre(a), y = _claveNombre(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  return Math.min(x.length, y.length) >= 10 && (x.startsWith(y) || y.startsWith(x));
+}
+/** Une los contactos (correo/WhatsApp) que este equipo ya tenía con la lista publicada, que no los trae. */
+function _aliadosConContactosLocales(txtNube) {
+  try {
+    const nube = JSON.parse(txtNube);
+    if (!Array.isArray(nube)) return txtNube;
+    let local = [];
+    try { local = JSON.parse(localStorage.getItem('aliados_publicos_v1') || '[]'); } catch (e) {}
+    if (!Array.isArray(local)) local = [];
+    return JSON.stringify(nube.map(a => {
+      const l = local.find(x => x && x.id === a.id) || local.find(x => x && mismoNombreAliado(x.nombre, a.nombre));
+      return { email: '', telefono: '', ...a, email: (l && l.email) || a.email || '', telefono: (l && l.telefono) || a.telefono || '' };
+    }));
+  } catch (e) { return txtNube; }
+}
+function mostrarSyncAusp(msg) {
+  const el = document.getElementById('auspSyncMsg');
+  if (el) el.textContent = msg || '';
+}
+/** Agrega al auspiciante a "Nuestros aliados del corazón" (si no es anónimo). Devuelve 'publicado' | 'ya' | 'anonimo'. */
+function publicarAuspEnAliados(ausp) {
+  if (!ausp || ausp.anonimo) return 'anonimo';
+  const list = loadAliados();
+  const idx = list.findIndex(al => mismoNombreAliado(al.nombre, ausp.nombre));
+  if (idx >= 0) {
+    // Ya aparece (p. ej. un aliado fijo): solo se completan los contactos que faltaban, sin duplicar.
+    let cambio = false;
+    if (!list[idx].email && ausp.email) { list[idx].email = ausp.email; cambio = true; }
+    if (!list[idx].telefono && ausp.telefono) { list[idx].telefono = ausp.telefono; cambio = true; }
+    if (cambio) saveAliados(list);
+    return 'ya';
+  }
+  list.push({ id: crypto.randomUUID(), nombre: ausp.nombre, desc: 'Auspiciante Navidad ' + new Date().getFullYear(), email: ausp.email || '', telefono: ausp.telefono || '' });
+  saveAliados(list);
+  return 'publicado';
+}
+/** Retira al auspiciante de Aliados. Los aliados fijos no se tocan. Devuelve 'retirado' | 'fijo' | 'no-estaba'. */
+function retirarAuspDeAliados(ausp) {
+  const list = loadAliados();
+  const idx = list.findIndex(al => mismoNombreAliado(al.nombre, ausp.nombre));
+  if (idx < 0) return 'no-estaba';
+  if (list[idx].fijo) return 'fijo';
+  list.splice(idx, 1);
+  saveAliados(list);
+  return 'retirado';
+}
+function refrescarAliadosTodo() {
+  renderAliadosPublicos();
+  renderAliadosAdmin();
+  renderLista();
+}
+function alternarPublicacionAusp(id) {
+  const a = auspiciantes.find(x => x.id === id);
+  if (!a) return;
+  if (a.anonimo) { mostrarSyncAusp('🕶️ ' + a.nombre + ' prefiere el anonimato: no se publica. Quita la marca 🕶️ si cambió de opinión.'); return; }
+  const publicado = loadAliados().some(al => mismoNombreAliado(al.nombre, a.nombre));
+  if (!publicado) {
+    publicarAuspEnAliados(a);
+    mostrarSyncAusp('✅ ' + a.nombre + ' ya aparece en “Nuestros aliados del corazón”. Pulsa “Publicar cambios ahora” para verlo en todos los dispositivos.');
+  } else {
+    const r = retirarAuspDeAliados(a);
+    mostrarSyncAusp(r === 'fijo'
+      ? '📌 ' + a.nombre + ' es un aliado fijo: se mantiene. Para quitarlo usa la pestaña 🤝 Aliados.'
+      : '↩️ ' + a.nombre + ' se retiró de Aliados. Pulsa “Publicar cambios ahora” para actualizar todos los dispositivos.');
+  }
+  refrescarAliadosTodo();
+}
+function alternarAnonimatoAusp(id) {
+  const a = auspiciantes.find(x => x.id === id);
+  if (!a) return;
+  a.anonimo = !a.anonimo;
+  guardar();
+  if (a.anonimo) {
+    const r = retirarAuspDeAliados(a);
+    mostrarSyncAusp(r === 'fijo'
+      ? '🕶️ ' + a.nombre + ' quedó marcado como anónimo, pero es un aliado fijo y sigue visible. Retíralo desde la pestaña 🤝 Aliados si corresponde.'
+      : '🕶️ ' + a.nombre + ' prefiere el anonimato: ' + (r === 'retirado' ? 'se retiró de Aliados. ' : 'no se publica. ') + 'Pulsa “Publicar cambios ahora” para actualizar.');
+  } else {
+    mostrarSyncAusp('ℹ️ ' + a.nombre + ' ya no está marcado como anónimo. Usa “Publicar en Aliados” si quieres mostrarlo.');
+  }
+  refrescarAliadosTodo();
 }
 function limpiarFormAliado() {
   const ids = ['aliadoNombre', 'aliadoDesc', 'aliadoEmail', 'aliadoTelefono', 'aliadoEditId'];
@@ -5114,12 +5217,17 @@ function renderLista() {
     cont.innerHTML = '<p style="font-size:.9rem;color:var(--gris);padding:.8rem">No hay auspiciantes aún. Agrega el primero arriba.</p>';
     return;
   }
+  const lista = loadAliados();
   auspiciantes.forEach(a => {
+    const publicado = lista.some(al => mismoNombreAliado(al.nombre, a.nombre));
+    const anon = !!a.anonimo;
     const row = document.createElement('div');
     row.className = 'ausp-row';
     row.innerHTML = `
-      <span class="nombre" title="${a.nombre}">${a.nombre}</span>
+      <span class="nombre" title="${esc(a.nombre)}">${esc(a.nombre)}<small class="ausp-estado">${anon ? '🕶️ Anónimo · no se publica' : (publicado ? '🤝 Publicado en Aliados' : 'Sin publicar')}</small></span>
       <div class="acciones">
+        <button class="pub" type="button" aria-pressed="${publicado}" ${anon ? 'disabled' : ''} title="${publicado ? 'Retirar de Aliados' : 'Publicar en Aliados'}" data-id="${a.id}" data-accion="pub">${publicado ? '✅ En Aliados' : '🤝 Publicar en Aliados'}</button>
+        <button class="anon" type="button" aria-pressed="${anon}" title="${anon ? 'Quitar anonimato' : 'Marcar como anónimo (no publicar)'}" data-id="${a.id}" data-accion="anon">🕶️</button>
         <button class="mail" title="Enviar por correo" data-id="${a.id}" data-accion="mail">✉️</button>
         <button class="wa" title="Enviar por WhatsApp" data-id="${a.id}" data-accion="wa">💬</button>
         <button class="del" title="Eliminar" data-id="${a.id}" data-accion="del">🗑️</button>
@@ -5130,6 +5238,8 @@ function renderLista() {
         ev.stopPropagation();
         const accion = btn.dataset.accion;
         const id = btn.dataset.id;
+        if (accion === 'pub') { alternarPublicacionAusp(id); return; }
+        if (accion === 'anon') { alternarAnonimatoAusp(id); return; }
         if (accion === 'del') {
           auspiciantes = auspiciantes.filter(x => x.id !== id);
           if (seleccionadoId === id) { seleccionadoId = null; document.getElementById('cartaPreview').textContent = 'Selecciona un auspiciante de la lista para ver su carta personalizada aquí.'; }
@@ -5182,11 +5292,23 @@ function agregar() {
   const email = document.getElementById('nuevoEmail').value.trim();
   const telefono = document.getElementById('nuevoTelefono').value.trim();
   if (!nombre) { alert('Escribe el nombre del auspiciante.'); return; }
-  auspiciantes.push({ id: crypto.randomUUID(), nombre, email, telefono });
+  const anonimo = !!document.getElementById('nuevoAnonimo')?.checked;
+  const nuevo = { id: crypto.randomUUID(), nombre, email, telefono, anonimo };
+  auspiciantes.push(nuevo);
   guardar();
+  // Todo auspiciante nuevo que NO sea anónimo se agrega solo a “Nuestros aliados del corazón”.
+  const r = publicarAuspEnAliados(nuevo);
+  mostrarSyncAusp(r === 'anonimo'
+    ? '🕶️ ' + nombre + ' se registró como anónimo: no se publica en Aliados.'
+    : r === 'ya'
+      ? '✅ ' + nombre + ' ya estaba en Aliados; no se duplicó.'
+      : '✅ ' + nombre + ' se agregó a “Nuestros aliados del corazón”. Pulsa “Publicar cambios ahora” para verlo en todos los dispositivos.');
   document.getElementById('nuevoNombre').value = '';
   document.getElementById('nuevoEmail').value = '';
   document.getElementById('nuevoTelefono').value = '';
+  const chkAnon = document.getElementById('nuevoAnonimo'); if (chkAnon) chkAnon.checked = false;
+  renderAliadosPublicos();
+  renderAliadosAdmin();
   renderLista();
   seleccionar(auspiciantes[auspiciantes.length - 1].id);
 }
@@ -5362,24 +5484,148 @@ function construirMensajeForm() {
   const motivo = form.motivo.value;
   const mensaje = form.mensaje.value.trim();
   if (!nombre || !email || !mensaje) { alert('Por favor completa tu nombre, correo y mensaje.'); return null; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { alert('Revisa tu correo electrónico: parece incompleto.'); form.email.focus(); return null; }
+  const aparecer = leerAparecer();
+  if (!aparecer) {
+    const g = document.getElementById('grupoAparecer');
+    g?.classList.add('ct-error'); g?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    alert('Cuéntanos si deseas que tu nombre/marca aparezca en “Nuestros Aliados del Corazón” o prefieres conservar el anonimato.');
+    return null;
+  }
   if (!document.getElementById('consentContacto')?.checked) { alert('Para enviar tu mensaje necesitamos tu autorización para usar tus datos (casilla “He leído la Política de Privacidad”).'); return null; }
-  const cuerpo = `Nombre: ${nombre}\nCorreo: ${email}\nTeléfono: ${telefono}\nCiudad: ${ciudad}\nMotivo: ${motivo}\n\n${mensaje}\n`;
-  return { nombre, email, telefono, ciudad, motivo, mensaje, cuerpo, asunto: `Contacto web — ${motivo || 'Consulta'}` };
+  const cuerpo = `Nombre: ${nombre}\nCorreo: ${email}\nTeléfono: ${telefono}\nCiudad: ${ciudad}\nMotivo: ${motivo}\nAparecer en Aliados: ${aparecer === 'si' ? 'Sí' : 'No, prefiero anonimato'}\n\n${mensaje}\n`;
+  return { nombre, email, telefono, ciudad, motivo, mensaje, aparecer, cuerpo, asunto: `Contacto web — ${motivo || 'Consulta'}` };
 }
 form?.addEventListener('submit', (e) => {
   e.preventDefault();
   const data = construirMensajeForm();
   if (!data) return;
-  window.location.href = `mailto:${CORREO_ORG}?subject=${encodeURIComponent(data.asunto)}&body=${encodeURIComponent(data.cuerpo)}`;
-  formMsg.classList.add('ok');
-  setTimeout(() => formMsg.classList.remove('ok'), 5000);
+  procesarContacto(data, 'correo');
 });
 document.getElementById('btnWAForm')?.addEventListener('click', () => {
   const data = construirMensajeForm();
   if (!data) return;
-  const texto = `Hola, soy ${data.nombre} (${data.ciudad || 'Ecuador'}).\n${data.motivo}\n\n${data.mensaje}\n\nMi correo: ${data.email}${data.telefono ? '\nTel: ' + data.telefono : ''}`;
-  window.open(`https://wa.me/${WA_NUM}?text=${encodeURIComponent(texto)}`, '_blank');
+  const texto = `Hola, soy ${data.nombre} (${data.ciudad || 'Ecuador'}).\n${data.motivo}\n\n${data.mensaje}\n\nMi correo: ${data.email}${data.telefono ? '\nTel: ' + data.telefono : ''}\nAparecer en Aliados: ${data.aparecer === 'si' ? 'Sí, quiero aparecer' : 'Prefiero conservar el anonimato'}`;
+  window.open(`https://wa.me/${WA_NUM}?text=${encodeURIComponent(texto)}`, '_blank');   // primero, dentro del clic (evita el bloqueo de ventanas)
+  procesarContacto(data, 'whatsapp');
 });
+
+/* ---------- Respuesta inmediata de Contáctanos: modal + correo automático ---------- */
+const RESPUESTA_CONTACTO = [
+  'Saludos, gracias por tu gran interés de apoyar en esta campaña es un verdadero gusto. ',
+  '💳 Si deseas colaborar con un aporte económico estas son las cuentas a las cuales puedes transferir:',
+  '',
+  '- Banco: Banco Pichincha',
+  'Tipo de cuenta: Ahorros',
+  'Número: 2201925043',
+  'Nombre: Henry Rubio',
+  'CI: 1720018009',
+  '',
+  '- Banco: Banco Guayaquil',
+  'Tipo de cuenta: Ahorros',
+  'Número: 9692962',
+  'Nombre: Deysi Rubio',
+  'CI: 1713617155',
+  '',
+  'Nos compartes tus datos como: ',
+  'Nombre, correo, WhatsApp, para agregarte en nuestra página o prefieres conservar el anonimato.'
+].join('\n');
+
+function leerAparecer() {
+  return form?.querySelector('input[name="aparecer"]:checked')?.value || '';
+}
+form?.querySelectorAll('input[name="aparecer"]').forEach(r => r.addEventListener('change', () => {
+  document.getElementById('grupoAparecer')?.classList.remove('ct-error');
+}));
+
+let _contactoEnCurso = false;
+let _ctFocoPrevio = null;
+
+function _ctEstado(texto, error) {
+  const el = document.getElementById('ctModalEstado'); if (!el) return;
+  el.textContent = texto || '';
+  el.classList.toggle('err', !!error);
+}
+function abrirModalContacto(estadoInicial) {
+  const m = document.getElementById('ctModal'); if (!m) return;
+  const msg = document.getElementById('ctModalMsg'); if (msg) msg.textContent = RESPUESTA_CONTACTO;
+  _ctEstado(estadoInicial || '');
+  _ctFocoPrevio = document.activeElement;
+  m.hidden = false;
+  document.body.style.overflow = 'hidden';
+  document.getElementById('ctModalCerrar')?.focus();
+}
+function cerrarModalContacto() {
+  const m = document.getElementById('ctModal'); if (!m || m.hidden) return;
+  m.hidden = true;
+  document.body.style.overflow = '';
+  try { _ctFocoPrevio?.focus(); } catch (e) {}
+}
+async function _copiarTexto(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch (e) { /* sigue con el método antiguo */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove(); return ok;
+  } catch (e) { return false; }
+}
+function _ctFeedback(btn, ok, textoOk) {
+  if (!btn) return;
+  const original = btn.dataset.txtOriginal || (btn.dataset.txtOriginal = btn.textContent);
+  btn.textContent = ok ? textoOk : '⚠️ No se pudo copiar';
+  clearTimeout(btn._ctT);
+  btn._ctT = setTimeout(() => { btn.textContent = original; }, 2200);
+}
+document.getElementById('ctModal')?.addEventListener('click', async (e) => {
+  if (e.target.id === 'ctModal' || e.target.closest('#ctModalX, #ctModalCerrar')) { cerrarModalContacto(); return; }
+  const cta = e.target.closest('[data-copiar-cuenta]');
+  if (cta) { _ctFeedback(cta, await _copiarTexto(cta.dataset.copiarCuenta), '✅ Copiada: ' + cta.dataset.copiarCuenta); return; }
+  const todo = e.target.closest('#ctModalCopiarTodo');
+  if (todo) _ctFeedback(todo, await _copiarTexto(RESPUESTA_CONTACTO), '✅ Mensaje copiado');
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarModalContacto(); });
+
+/** Envía el contacto al Apps Script (guarda, avisa al equipo y responde por correo al visitante). Devuelve el JSON o null. */
+async function enviarContactoNube(data, canal) {
+  if (!nubeUrl()) return null;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 25000);
+  try {
+    const j = await _nubeFetchPost({
+      accion: 'contacto', canal, nombre: data.nombre, email: data.email, telefono: data.telefono,
+      ciudad: data.ciudad, motivo: data.motivo, mensaje: data.mensaje, aparecer: data.aparecer
+    }, ctl.signal);
+    return (j && j.ok) ? j : null;
+  } catch (err) { console.warn('Contacto/nube:', err); return null; }
+  finally { clearTimeout(t); }
+}
+
+/** Muestra YA el modal de confirmación y, en segundo plano, dispara el correo automático. */
+function procesarContacto(data, canal) {
+  const hayCorreo = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(data.email || '');
+  abrirModalContacto(hayCorreo ? '⏳ Enviando esta información a ' + data.email + '…' : '');
+  if (_contactoEnCurso) return;
+  _contactoEnCurso = true;
+  enviarContactoNube(data, canal).then(j => {
+    const r = String((j && j.respuesta) || '');
+    if (j && r === 'Enviada') {
+      _ctEstado('✅ Te enviamos este mensaje a ' + data.email + ' (si no lo ves, revisa spam). También avisamos al equipo.');
+    } else if (j && r.indexOf('Omitida') === 0) {
+      _ctEstado('✅ Recibimos tu mensaje. Ya te hablábamos por correo hace poco: revisa tu bandeja (o spam).');
+    } else if (j) {
+      _ctEstado('✅ Recibimos tu mensaje, pero no pudimos enviar el correo automático. Aquí tienes la información; te escribiremos pronto.', true);
+    } else if (canal === 'correo') {
+      // Sin conexión con el servidor: se abre el correo del visitante como respaldo para no perder el mensaje.
+      _ctEstado('No pudimos enviar el correo automático. Abrimos tu app de correo para que nos escribas; aquí tienes la información.', true);
+      window.location.href = `mailto:${CORREO_ORG}?subject=${encodeURIComponent(data.asunto)}&body=${encodeURIComponent(data.cuerpo)}`;
+    } else {
+      _ctEstado('Tu mensaje se envió por WhatsApp. No pudimos enviarte el correo automático, pero aquí tienes la información.', true);
+    }
+    if (j) { formMsg?.classList.add('ok'); setTimeout(() => formMsg?.classList.remove('ok'), 7000); }
+  }).finally(() => { _contactoEnCurso = false; });
+}
 
 /* ============================================================
    NIEVE NAVIDEÑA (hero + página completa)
@@ -5731,3 +5977,421 @@ const KPI = (() => {
       if (d) window.open('https://wa.me/' + WA + '?text=' + encodeURIComponent(d.asunto + '\n\n' + d.cuerpo), '_blank');
     });
   })();
+
+
+
+/* ============================================================
+   CHATBOT NAVIDEÑO · «¿Cómo ayudar? Asistente en vivo»
+   · Respuestas INMEDIATAS: base de conocimiento local (sin IA externa y sin esperar al servidor).
+   · Solo si la persona deja sus datos (y acepta la política de privacidad) se envían EN SEGUNDO PLANO
+     a Publicador-Nube.gs con la acción pública "contacto" (canal "chatbot"): se guarda en
+     Contactos_Web, se avisa al equipo y se le responde por correo con las cuentas.
+     Reutiliza enviarContactoNube(), _copiarTexto(), RESPUESTA_CONTACTO, WA_NUM y CORREO_ORG.
+   · Sin cookies ni localStorage: la conversación vive solo en memoria.
+   Marcado: index.html (#hpvChatFab, #hpvChat…) · Estilos: styles.css (.hpv-*)
+   ============================================================ */
+(function chatbotNavideno() {
+  'use strict';
+  const fab = document.getElementById('hpvChatFab');
+  const panel = document.getElementById('hpvChat');
+  const cuerpo = document.getElementById('hpvChatBody');
+  const faq = document.getElementById('hpvChatFaq');
+  const formChat = document.getElementById('hpvChatForm');
+  const input = document.getElementById('hpvChatInput');
+  const btnX = document.getElementById('hpvChatX');
+  if (!fab || !panel || !cuerpo || !faq || !formChat || !input) return;
+
+  const WA = (typeof WA_NUM !== 'undefined') ? String(WA_NUM) : '593990556585';
+  const CORREO = (typeof CORREO_ORG !== 'undefined') ? CORREO_ORG : 'rescatandosonrisas11@gmail.com';
+  const WA_VISIBLE = /^593\d{9}$/.test(WA) ? WA.replace(/^(593)(\d{2})(\d{3})(\d{4})$/, '+$1 $2 $3 $4') : '+' + WA;
+  const REDUCIR = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const TXT_WA_BASE = 'Hola, quiero ayudar en la campaña navideña «Rescatando una Sonrisa» de Hermandad para la Vida. ¿Me pueden orientar?';
+
+  /* Cuentas para aportar (mismas del modal de Contáctanos y del correo automático) */
+  const CUENTAS = [
+    { banco: 'Banco Pichincha', corto: 'Pichincha', tipo: 'Ahorros', numero: '2201925043', titular: 'Henry Rubio', ci: '1720018009' },
+    { banco: 'Banco Guayaquil', corto: 'Guayaquil', tipo: 'Ahorros', numero: '9692962', titular: 'Deysi Rubio', ci: '1713617155' }
+  ];
+
+  /* ---------- Acciones (botones dentro de las burbujas) ---------- */
+  const A = (act, label, arg, cls) => ({ act, label, arg: arg || '', cls: cls || '' });
+  const L = (label, href, cls) => ({ href, label, cls: cls || '' });
+  const W = (label, texto) => ({ act: 'wa', label, texto: texto || TXT_WA_BASE, cls: 'hpv-act-wa' });
+
+  /* ---------- Base de conocimiento (todo sale de lo que ya dice el sitio) ----------
+     kw: raíces SIN tildes ni ñ (se comparan contra el texto normalizado, al inicio de palabra).
+     El orden importa: en un empate gana el primero. */
+  const INTENTS = {
+    ayuda: {
+      q: '¿Cómo puedo ayudar?', chip: '¿Cómo ayudar?',
+      kw: ['como ayud', 'ayud', 'colabor', 'apoy', 'sumar', 'particip', 'donar', 'donac', 'contribu'],
+      p: ['¡Gracias por querer sumarte! 💛 Hay cuatro formas de ayudar:',
+        '💳 **Aporte económico** — por transferencia a nuestras cuentas.',
+        '🧸 **Juguetes nuevos o fundas de caramelos** — nosotros los llevamos hasta el último rincón.',
+        '🤲 **Tu tiempo** — como voluntario el día de la entrega.',
+        '🏢 **Auspicio** — para empresas y personas que quieran sumar su nombre a la campaña.'],
+      acts: [A('q', '💳 Cuentas para aportar', 'cuentas', 'hpv-act-oro'), A('q', '🧸 Juguetes', 'juguetes'), A('q', '🤲 Voluntariado', 'voluntario'), A('q', '🏢 Auspiciar', 'auspicio')]
+    },
+    cuentas: {
+      q: '¿A qué cuentas puedo aportar?', chip: '💳 Cuentas para aportar',
+      kw: ['cuenta', 'transfer', 'deposit', 'donar dinero', 'dinero', 'aport', 'econom', 'banco', 'pichincha', 'guayaquil', 'pagar', 'dolar', 'efectivo'],
+      p: ['💳 Si deseas colaborar con un aporte económico, estas son las cuentas a las que puedes transferir:'],
+      cuentas: true,
+      p2: ['Cuando aportes, cuéntanos tus datos (nombre, correo y WhatsApp) para agregarte en nuestra página, o dinos si prefieres conservar el **anonimato**.'],
+      acts: [A('lead', '✍️ Dejar mis datos', '', 'hpv-act-oro'), A('copiar-todo', '📋 Copiar mensaje completo', '', 'hpv-act-lite'), A('q', '¿A dónde va mi aporte?', 'transparencia', 'hpv-act-lite')]
+    },
+    auspicio: {
+      q: '¿Cómo puede auspiciar mi empresa?', chip: '🏢 Auspiciar',
+      kw: ['auspic', 'empresa', 'marca', 'logo', 'patrocin', 'paquete', 'negocio', 'propuesta', 'sponsor', 'corporativ'],
+      p: ['Auspiciar es **sumar tu nombre a una tradición de más de 10 años** 🎄. No hay tarifas fijas: conversamos según lo que puedas aportar.',
+        'Al sumarte recibes: certificado digital de gratitud, mención en la web y redes, y el informe de campaña al finalizar (en enero).'],
+      acts: [L('Ver paquetes de auspicio', '#auspicia', 'hpv-act-oro'), A('lead', '✍️ Que me contacten'), W('💬 Hablar por WhatsApp', 'Hola, quiero auspiciar la Navidad 2026 de Hermandad para la Vida. ¿Me pueden contar las opciones?')]
+    },
+    certificado: {
+      q: '¿Qué recibe un auspiciante?', chip: '',
+      kw: ['certificad', 'diploma', 'reconocimiento', 'constancia', 'agradecimiento'],
+      p: ['Cada auspiciante recibe un **certificado digital de gratitud** y un mensaje de agradecimiento 🏅.',
+        'Además: mención en la web y redes, y al cierre de la campaña (enero 2027) un informe con el destino de los aportes.'],
+      acts: [L('Ver paquetes de auspicio', '#auspicia', 'hpv-act-oro'), A('lead', '✍️ Que me contacten')]
+    },
+    juguetes: {
+      q: 'Quiero donar juguetes o caramelos', chip: '🧸 Donar juguetes',
+      kw: ['juguete', 'caramelo', 'funda', 'golosina', 'regalo', 'ropa', 'donar cosa', 'en especie'],
+      p: ['¡Qué lindo gesto! 🧸 Puedes donar **juguetes nuevos** o **fundas de caramelos**. Nosotros nos encargamos de llevarlos hasta el último rincón.',
+        'Para coordinar la entrega escríbenos por WhatsApp o déjanos tus datos y te contactamos.'],
+      acts: [W('💬 Coordinar por WhatsApp', 'Hola, quiero donar juguetes / fundas de caramelos para la campaña navideña de Hermandad para la Vida. ¿Cómo coordinamos la entrega?'), A('lead', '✍️ Que me contacten')]
+    },
+    voluntario: {
+      q: 'Quiero ser voluntario', chip: '🤲 Ser voluntario',
+      kw: ['voluntari', 'mi tiempo', 'tiempo', 'manos', 'acompan', 'unirme', 'unirse'],
+      p: ['¡Siempre necesitamos más brazos y corazones dispuestos! 🤲 Si quieres venir con nosotros el día de la entrega, cuéntanos y te explicamos cómo sumarte.',
+        'Somos un grupo 100% voluntario y nos organizamos por WhatsApp.'],
+      acts: [W('💬 Quiero ser voluntario', 'Hola, quiero ser voluntario/a en la campaña navideña de Hermandad para la Vida. ¿Cómo me sumo?'), A('lead', '✍️ Que me contacten')]
+    },
+    transparencia: {
+      q: '¿A dónde va mi aporte?', chip: '🔎 ¿A dónde va mi aporte?',
+      kw: ['transparen', 'a donde va', 'destino', 'cuentas claras', 'informe', 'rendicion', 'rendir', 'cuanto se usa', 'porcentaje', 'gasto', 'en que se usa', 'en que se gasta', 'uso del dinero', 'distribucion'],
+      p: ['Cada aporte se destina a que la mañana de Navidad sea inolvidable para los niños. Distribución orientativa:',
+        '🎁 **40%** juguetes y sorpresas · 🍬 **20%** caramelos y golosinas · 🚌 **20%** transporte y logística · 🎨 **15%** materiales (pinturas, juegos, música) · 📸 **5%** registro y comunicación.',
+        'Documentamos cada visita y rendimos cuentas: puedes descargar el informe de la Navidad 2025 en la sección Transparencia.'],
+      acts: [L('Ver transparencia', '#transparencia', 'hpv-act-oro'), A('q', '💳 Cuentas para aportar', 'cuentas')]
+    },
+    quienes: {
+      q: '¿Quiénes son ustedes?', chip: '',
+      kw: ['quienes son', 'quienes somos', 'quien es', 'fundacion', 'ong', 'confiable', 'confiar', 'confianza', 'estafa', 'seguro', 'legal', 'ruc', 'afilia', 'sin fines', 'historia', 'trayectoria', 'desde cuando'],
+      p: ['Somos **Hermandad para la Vida**, una iniciativa ciudadana solidaria e independiente con sede en Quito. Empezamos como familia hace más de 10 años y hoy somos un grupo 100% voluntario, sin fines de lucro.',
+        'No somos una fundación grande ni tenemos oficinas, y no tenemos relación ni afiliación con organizaciones que usen nombres parecidos. Hemos llegado a más de 1.200 niños y niñas en más de 40 parroquias.'],
+      acts: [L('Conocer nuestra historia', '#nosotros', 'hpv-act-oro'), L('Ver transparencia', '#transparencia')]
+    },
+    cuando: {
+      q: '¿Cuándo y dónde es la entrega?', chip: '📅 ¿Cuándo es?',
+      kw: ['cuando', 'fecha', 'donde', 'lugar', 'parroqui', 'hora', 'entreg', 'diciembre', 'sector', 'ubicacion'],
+      p: ['Llevamos la Navidad **cada diciembre** a las parroquias más alejadas de Quito y su provincia 🎄',
+        () => { const d = String((document.getElementById('diasNav') || {}).textContent || '').trim(); return /^\d+$/.test(d) ? 'Faltan **' + d + '** días para Navidad.' : ''; },
+        () => { const p = String((document.getElementById('metaParroMeta') || {}).textContent || '').trim(), n = String((document.getElementById('metaNinosMeta') || {}).textContent || '').trim(); return (p && n) ? 'Nuestra meta 2026: **' + p + ' parroquias** y **' + n + ' niños**.' : ''; },
+        'Las fechas y parroquias exactas se confirman con el equipo y se coordinan por WhatsApp. Escríbenos y te contamos cómo sumarte.'],
+      acts: [W('💬 Preguntar por WhatsApp', 'Hola, quisiera saber la fecha y el lugar de la entrega navideña de Hermandad para la Vida.'), A('lead', '✍️ Que me contacten'), L('Ver trayectoria', '#trayectoria', 'hpv-act-lite')]
+    },
+    quehacemos: {
+      q: '¿Qué hacen el día de la entrega?', chip: '',
+      kw: ['que hacen', 'que hacemos', 'actividad', 'en que consiste', 'como es el evento', 'programa', 'caritas', 'deportiv', 'musica', 'concurso'],
+      p: ['Armamos una **mañana completa de Navidad** 🎄:',
+        '🎁 un juguete para cada niño · 🍬 fundas de caramelos · ⚽ mañana deportiva · 🎨 caritas pintadas · 🎶 música y villancicos · 🏆 concursos y premios.'],
+      acts: [L('Ver qué hacemos', '#hacemos', 'hpv-act-oro'), L('Ver galería', '#galeria')]
+    },
+    aliados: {
+      q: '¿Puedo aparecer como aliado o prefiero anonimato?', chip: '',
+      kw: ['aliado', 'aparecer', 'anonim', 'mencion', 'mi nombre en', 'publicar mi nombre'],
+      p: ['En «Nuestros aliados del corazón» mostramos a quienes nos apoyan. Si quieres aparecer, indícalo al dejar tus datos; si prefieres, tu aporte puede ser **anónimo**.',
+        'Solo se publican el nombre y una breve descripción: nunca tu correo ni tu teléfono.'],
+      acts: [A('lead', '✍️ Dejar mis datos', '', 'hpv-act-oro'), L('Ver aliados', '#aliados')]
+    },
+    privacidad: {
+      q: '¿Cómo protegen mis datos?', chip: '',
+      kw: ['privacidad', 'datos personales', 'proteccion de datos', 'foto', 'imagen', 'borrar', 'eliminar', 'derechos', 'lopdp', 'consentimiento', 'difumin', 'rostro'],
+      p: ['🔒 Los datos que dejes aquí los usamos **solo para responderte**.',
+        'Las fotos de niños se publican con el rostro protegido mientras no tengamos la autorización de su representante legal, como exige la ley. Puedes pedir acceso, corrección o eliminación de tus datos cuando quieras.'],
+      acts: [L('Política de privacidad', '#legal-privacidad', 'hpv-act-oro'), L('Ejercer mis derechos', '#legal-derechos')]
+    },
+    contacto: {
+      q: 'Quiero hablar con el equipo', chip: '💬 Hablar con el equipo',
+      kw: ['contacto', 'whatsapp', 'telefono', 'celular', 'correo', 'email', 'mail', 'escribir', 'llamar', 'hablar con', 'comunicar', 'persona real', 'humano', 'equipo'],
+      p: ['Con gusto te atiende el equipo 💬',
+        '📱 WhatsApp: **' + WA_VISIBLE + '**',
+        '✉️ Correo: **' + CORREO + '**'],
+      acts: [W('💬 Escribir por WhatsApp'), A('mail', '✉️ Enviar correo', '', 'hpv-act-lite'), A('lead', '✍️ Que me contacten')]
+    },
+    lead: {
+      q: 'Quiero que me contacten', chip: '', lead: true,
+      kw: ['dejar mis datos', 'dejar datos', 'dejo mis datos', 'que me contacten', 'contactenme', 'llamenme', 'que me escriban', 'registrar mis datos', 'inscrib', 'anotarme', 'anotarse']
+    },
+    saludo: {
+      q: 'Hola', chip: '',
+      kw: ['hola', 'buenas', 'buenos dias', 'buen dia', 'saludos', 'hey', 'que tal'],
+      p: ['¡Hola! 🎄 Qué alegría tenerte por aquí. Soy el asistente automático de Hermandad para la Vida.', '¿Cómo te gustaría ayudar esta Navidad?'],
+      acts: [A('q', '💳 Aportar', 'cuentas', 'hpv-act-oro'), A('q', '🧸 Juguetes', 'juguetes'), A('q', '🤲 Voluntariado', 'voluntario'), A('q', '🏢 Auspiciar', 'auspicio')]
+    },
+    gracias: {
+      q: 'Gracias', chip: '',
+      kw: ['gracias', 'muy amable', 'genial', 'excelente', 'perfecto'],
+      p: ['¡A ti! 💛 Gracias por pensar en los niños de las parroquias más olvidadas. Si necesitas algo más, aquí estoy.'],
+      acts: [A('q', '¿Cómo ayudar?', 'ayuda', 'hpv-act-lite'), W('💬 Hablar con el equipo')]
+    },
+    fallback: {
+      q: '', chip: '', kw: [],
+      p: ['Mmm, no estoy seguro de haberte entendido 🙈. Soy un asistente automático y puedo orientarte sobre cómo ayudar, las cuentas para aportar, juguetes, voluntariado, auspicio y transparencia.',
+        'Elige una opción o habla directamente con el equipo:'],
+      acts: [A('q', '¿Cómo ayudar?', 'ayuda', 'hpv-act-oro'), A('q', '💳 Cuentas', 'cuentas'), W('💬 Escribir por WhatsApp'), A('lead', '✍️ Que me contacten')]
+    }
+  };
+  const CHIPS = ['ayuda', 'cuentas', 'juguetes', 'voluntario', 'auspicio', 'transparencia', 'cuando', 'contacto'];
+
+  /* ---------- Utilidades de DOM (todo con textContent: nada del usuario entra como HTML) ---------- */
+  function el(tag, cls, texto) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (texto != null && texto !== '') n.textContent = texto;
+    return n;
+  }
+  /** Convierte **negrita** en <b> sin usar innerHTML. */
+  function rico(txt) {
+    const f = document.createDocumentFragment();
+    String(txt).split('**').forEach((t, i) => {
+      if (!t) return;
+      if (i % 2) { const b = document.createElement('b'); b.textContent = t; f.appendChild(b); }
+      else f.appendChild(document.createTextNode(t));
+    });
+    return f;
+  }
+  function bajar() { requestAnimationFrame(() => { cuerpo.scrollTop = cuerpo.scrollHeight; }); }
+  function limitar() { while (cuerpo.children.length > 80) cuerpo.removeChild(cuerpo.firstChild); }
+  function agregarParrafo(cont, t) {
+    const txt = typeof t === 'function' ? t() : t;
+    if (!txt) return;
+    const p = el('p'); p.appendChild(rico(txt)); cont.appendChild(p);
+  }
+  function msgBot() { const w = el('div', 'hpv-msg hpv-bot'), b = el('div', 'hpv-b'); w.appendChild(b); cuerpo.appendChild(w); limitar(); return b; }
+  function msgUsuario(t) {
+    const w = el('div', 'hpv-msg hpv-user'); w.appendChild(el('div', 'hpv-b', t)); cuerpo.appendChild(w); limitar();
+    ultimaPregunta = String(t).slice(0, 200); bajar();
+  }
+  function msgSistema(t, err) { const d = el('div', 'hpv-sys' + (err ? ' err' : ''), t); cuerpo.appendChild(d); limitar(); bajar(); return d; }
+  function setSistema(n, t, err) { n.textContent = t; n.classList.toggle('err', !!err); bajar(); }
+
+  function acciones(lista) {
+    const c = el('div', 'hpv-acts');
+    lista.forEach(a => {
+      let n;
+      if (a.href) {
+        n = el('a', 'hpv-act' + (a.cls ? ' ' + a.cls : ''), a.label);
+        n.href = a.href;
+        if (/^#(?!legal-)/.test(a.href)) n.dataset.hpvCerrar = '1';   // salta a la sección y despeja la pantalla
+      } else {
+        n = el('button', 'hpv-act' + (a.cls ? ' ' + a.cls : ''), a.label);
+        n.type = 'button'; n.dataset.hpvAct = a.act;
+        if (a.arg) n.dataset.arg = a.arg;
+        if (a.texto) n.dataset.texto = a.texto;
+      }
+      c.appendChild(n);
+    });
+    return c;
+  }
+  function bloqueCuentas() {
+    const g = el('div', 'hpv-cuentas');
+    CUENTAS.forEach(c => {
+      const d = el('div', 'hpv-cuenta');
+      d.appendChild(el('b', '', c.banco));
+      d.appendChild(el('span', '', c.tipo + ' · ' + c.titular + ' · CI ' + c.ci));
+      d.appendChild(el('code', '', c.numero));
+      const bt = el('button', 'hpv-act hpv-act-oro', '📋 Copiar cuenta ' + c.corto);
+      bt.type = 'button'; bt.dataset.hpvAct = 'copiar'; bt.dataset.copiar = c.numero;
+      d.appendChild(bt); g.appendChild(d);
+    });
+    return g;
+  }
+  function textoCuentas() {
+    if (typeof RESPUESTA_CONTACTO === 'string' && RESPUESTA_CONTACTO) return RESPUESTA_CONTACTO;   // texto oficial ya definido arriba
+    const l = ['Saludos, gracias por tu gran interés de apoyar en esta campaña es un verdadero gusto.', '💳 Si deseas colaborar con un aporte económico estas son las cuentas a las cuales puedes transferir:', ''];
+    CUENTAS.forEach(c => { l.push('- Banco: ' + c.banco, 'Tipo de cuenta: ' + c.tipo, 'Número: ' + c.numero, 'Nombre: ' + c.titular, 'CI: ' + c.ci, ''); });
+    l.push('Nos compartes tus datos como: ', 'Nombre, correo, WhatsApp, para agregarte en nuestra página o prefieres conservar el anonimato.');
+    return l.join('\n');
+  }
+  async function copiar(txt) {
+    if (typeof _copiarTexto === 'function') return _copiarTexto(txt);
+    try { await navigator.clipboard.writeText(txt); return true; } catch (e) { return false; }
+  }
+  function feedback(btn, ok, okTxt) {
+    const orig = btn.dataset.txtOriginal || (btn.dataset.txtOriginal = btn.textContent);
+    btn.textContent = ok ? okTxt : '⚠️ No se pudo copiar';
+    clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = orig; }, 2200);
+  }
+
+  /* ---------- Motor de respuestas ---------- */
+  function norm(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function detectar(texto) {
+    const t = ' ' + norm(texto) + ' ';
+    let mejor = '', max = 0;
+    Object.keys(INTENTS).forEach(id => {
+      let s = 0;
+      INTENTS[id].kw.forEach(k => { if (t.indexOf(' ' + k) >= 0) s += (k.length >= 6 ? 2 : 1) + (k.indexOf(' ') >= 0 ? 1 : 0); });
+      if (s > max) { max = s; mejor = id; }
+    });
+    return mejor || 'fallback';
+  }
+  let ultimaPregunta = '', iniciado = false;
+  function preguntar(texto, id) {
+    msgUsuario(texto);
+    const destino = id || detectar(texto);
+    setTimeout(() => responder(destino), REDUCIR ? 0 : 280);
+  }
+  function responder(id) {
+    const it = INTENTS[id] || INTENTS.fallback;
+    if (it.lead) { mostrarLead(); return; }
+    const b = msgBot();
+    (it.p || []).forEach(t => agregarParrafo(b, t));
+    if (it.cuentas) b.appendChild(bloqueCuentas());
+    (it.p2 || []).forEach(t => agregarParrafo(b, t));
+    if (it.acts && it.acts.length) b.appendChild(acciones(it.acts));
+    bajar();
+  }
+  function bienvenida() {
+    const b = msgBot();
+    agregarParrafo(b, '¡Hola! 🎄 Soy el **asistente navideño automático** de Hermandad para la Vida y respondo al instante.');
+    agregarParrafo(b, 'Cuéntame: ¿cómo te gustaría ayudar esta Navidad?');
+    b.appendChild(acciones([A('q', '💳 Aportar con dinero', 'cuentas', 'hpv-act-oro'), A('q', '🧸 Donar juguetes', 'juguetes'), A('q', '🤲 Ser voluntario', 'voluntario'), A('q', '🏢 Auspiciar', 'auspicio')]));
+    bajar();
+  }
+
+  /* ---------- Dejar mis datos → envío en segundo plano a Publicador-Nube.gs ---------- */
+  let leadEl = null, leadEnviado = false, enviando = false;
+
+  function mostrarLead() {
+    if (leadEnviado) {
+      const b = msgBot();
+      agregarParrafo(b, 'Ya recibimos tus datos 💛. Si quieres corregir algo o añadir un mensaje, escríbenos por WhatsApp y lo resolvemos enseguida.');
+      b.appendChild(acciones([W('💬 Escribir por WhatsApp')]));
+      bajar(); return;
+    }
+    if (leadEl && cuerpo.contains(leadEl)) { leadEl.scrollIntoView({ block: 'nearest' }); const i = leadEl.querySelector('input'); if (i) i.focus({ preventScroll: true }); return; }
+    const b = msgBot();
+    agregarParrafo(b, '¡Con gusto! ✍️ Déjanos tus datos y **te respondemos a tu correo**. Enseguida te mostramos aquí las cuentas para aportar y también te las enviamos por email.');
+    const f = document.createElement('form');
+    f.className = 'hpv-lead'; f.noValidate = true;
+    f.innerHTML =
+      '<input type="text" name="nombre" placeholder="Tu nombre (o el de tu empresa)" maxlength="100" autocomplete="name" aria-label="Tu nombre o el de tu empresa">' +
+      '<input type="email" name="email" placeholder="Tu correo electrónico" maxlength="120" autocomplete="email" inputmode="email" aria-label="Tu correo electrónico">' +
+      '<input type="tel" name="telefono" placeholder="WhatsApp (opcional)" maxlength="40" autocomplete="tel" aria-label="Tu WhatsApp (opcional)">' +
+      '<input type="text" name="interes" placeholder="¿En qué te gustaría ayudar? (opcional)" maxlength="150" aria-label="¿En qué te gustaría ayudar? (opcional)">' +
+      '<label class="hpv-chk"><input type="checkbox" name="aparecer"><span>Quiero que mi nombre aparezca en «Nuestros aliados del corazón». Si no marcas, quedas en <b>anonimato</b>.</span></label>' +
+      '<label class="hpv-chk"><input type="checkbox" name="consent"><span>He leído la <a href="#legal-privacidad">Política de Privacidad</a> y autorizo usar mis datos para responderme.</span></label>' +
+      '<div class="hpv-err" role="alert"></div>' +
+      '<div class="hpv-acts"><button type="submit" class="hpv-act hpv-act-oro">Enviar mis datos</button><button type="button" class="hpv-act hpv-act-lite" data-hpv-act="lead-cancelar">Cancelar</button></div>';
+    b.appendChild(f); leadEl = f;
+    f.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const v = (n) => String((f.elements[n] && f.elements[n].value) || '').trim();
+      const err = f.querySelector('.hpv-err');
+      const falla = (m, campo) => { err.textContent = m; const c = f.elements[campo]; if (c) c.focus(); };
+      const nombre = v('nombre'), email = v('email'), telefono = v('telefono'), interes = v('interes');
+      if (!nombre) return falla('Escribe tu nombre o el de tu empresa.', 'nombre');
+      if (!EMAIL_RE.test(email)) return falla('Revisa tu correo: parece incompleto.', 'email');
+      if (!f.elements.consent.checked) return falla('Necesitamos tu autorización para usar tus datos (marca la casilla).', 'consent');
+      err.textContent = '';
+      enviarLead({
+        nombre, email, telefono, ciudad: '',
+        motivo: 'Chatbot — ' + (interes || '¿Cómo ayudar?'),
+        mensaje: (interes ? 'Quiero ayudar con: ' + interes + '.' : 'Quiero ayudar.') + ' (Mensaje enviado desde el asistente en vivo de la web.)' + (ultimaPregunta ? '\nÚltima pregunta en el chat: ' + ultimaPregunta : ''),
+        aparecer: f.elements.aparecer.checked ? 'si' : 'anonimo'
+      }, f);
+    });
+    bajar();
+    const primero = f.elements.nombre; if (primero && !(window.matchMedia && matchMedia('(pointer:coarse)').matches)) primero.focus({ preventScroll: true });
+  }
+
+  function enviarLead(data, f) {
+    if (enviando) return;
+    enviando = true;
+    // 1) Respuesta INMEDIATA: se reemplaza el formulario por el agradecimiento y se muestran las cuentas
+    const burbuja = f.parentNode;
+    f.remove(); leadEl = null;
+    const p0 = el('p'); p0.appendChild(document.createTextNode('✅ Gracias, ')); p0.appendChild(el('b', '', data.nombre)); p0.appendChild(document.createTextNode('. Ya registramos tu mensaje.'));
+    burbuja.appendChild(p0);
+    const b2 = msgBot();
+    agregarParrafo(b2, '🎄 ¡Gracias por tu gran interés en apoyar esta campaña, es un verdadero gusto! 💳 Si deseas colaborar con un aporte económico, estas son las cuentas a las que puedes transferir:');
+    b2.appendChild(bloqueCuentas());
+    b2.appendChild(acciones([A('copiar-todo', '📋 Copiar mensaje completo', '', 'hpv-act-lite')]));
+    const sis = msgSistema('⏳ Enviando esta información a ' + data.email + '…');
+    // 2) EN SEGUNDO PLANO: guarda el contacto, avisa al equipo y responde por correo (Publicador-Nube.gs · acción "contacto")
+    const tarea = (typeof enviarContactoNube === 'function') ? enviarContactoNube(data, 'chatbot') : Promise.resolve(null);
+    Promise.resolve(tarea).then(j => {
+      const r = String((j && j.respuesta) || '');
+      if (j && r === 'Enviada') { leadEnviado = true; setSistema(sis, '✅ Te enviamos este mensaje a ' + data.email + ' (si no lo ves, revisa spam). También avisamos al equipo.'); }
+      else if (j && r.indexOf('Omitida') === 0) { leadEnviado = true; setSistema(sis, '✅ Recibimos tus datos. Ya te habíamos escrito hace poco: revisa tu bandeja (o spam).'); }
+      else if (j) { leadEnviado = true; setSistema(sis, '✅ Recibimos tus datos, pero no pudimos enviar el correo automático. Aquí tienes la información; te escribiremos pronto.', true); }
+      else {
+        setSistema(sis, 'No pudimos enviar tus datos desde aquí (sin conexión con el servidor). No los pierdas: mándalos por WhatsApp con un toque.', true);
+        const b3 = msgBot();
+        b3.appendChild(acciones([W('💬 Enviar por WhatsApp', 'Hola, quiero ayudar en la campaña navideña de Hermandad para la Vida.\nNombre: ' + data.nombre + '\nCorreo: ' + data.email + (data.telefono ? '\nWhatsApp: ' + data.telefono : '') + '\nAparecer en Aliados: ' + (data.aparecer === 'si' ? 'Sí, quiero aparecer' : 'Prefiero conservar el anonimato') + '\n' + data.mensaje)]));
+        bajar();
+      }
+    }).catch(() => { setSistema(sis, 'No pudimos enviar tus datos desde aquí. Escríbenos por WhatsApp y lo resolvemos.', true); })
+      .finally(() => { enviando = false; });
+  }
+
+  /* ---------- Abrir / cerrar ---------- */
+  function abrir() {
+    if (!panel.hidden) return;
+    panel.hidden = false;
+    fab.classList.add('hpv-oculto'); fab.setAttribute('aria-expanded', 'true');
+    if (!iniciado) { iniciado = true; bienvenida(); }
+    bajar();
+    if (!(window.matchMedia && matchMedia('(pointer:coarse)').matches)) setTimeout(() => input.focus({ preventScroll: true }), 60);   // en móvil no se fuerza el teclado
+  }
+  function cerrar(devolverFoco) {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    fab.classList.remove('hpv-oculto'); fab.setAttribute('aria-expanded', 'false');
+    if (devolverFoco) { try { fab.focus({ preventScroll: true }); } catch (e) {} }
+  }
+
+  /* ---------- Eventos ---------- */
+  fab.addEventListener('click', abrir);
+  if (btnX) btnX.addEventListener('click', () => cerrar(true));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) cerrar(true); });
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-abrir-chat]')) { e.preventDefault(); abrir(); } });
+  formChat.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = input.value.trim(); if (!t) return;
+    input.value = ''; preguntar(t);
+  });
+  panel.addEventListener('click', (e) => {
+    if (e.target.closest('a[data-hpv-cerrar]')) { cerrar(false); return; }   // el enlace sigue su curso hacia la sección
+    const n = e.target.closest('[data-hpv-act]'); if (!n) return;
+    const act = n.dataset.hpvAct;
+    if (act === 'q') { const it = INTENTS[n.dataset.arg]; if (it) preguntar(it.q, n.dataset.arg); }
+    else if (act === 'lead') { preguntar(INTENTS.lead.q, 'lead'); }
+    else if (act === 'lead-cancelar') {
+      const w = leadEl && leadEl.closest ? leadEl.closest('.hpv-msg') : null;
+      if (w) w.remove();
+      leadEl = null;
+      const b = msgBot(); agregarParrafo(b, 'Sin problema 😊. Aquí sigo por si necesitas algo más.');
+    }
+    else if (act === 'wa') window.open('https://wa.me/' + WA + '?text=' + encodeURIComponent(n.dataset.texto || TXT_WA_BASE), '_blank', 'noopener');
+    else if (act === 'mail') window.location.href = 'mailto:' + CORREO + '?subject=' + encodeURIComponent('Quiero ayudar — Campaña Navideña') + '&body=' + encodeURIComponent(TXT_WA_BASE);
+    else if (act === 'copiar') copiar(n.dataset.copiar).then(ok => feedback(n, ok, '✅ Copiada: ' + n.dataset.copiar));
+    else if (act === 'copiar-todo') copiar(textoCuentas()).then(ok => feedback(n, ok, '✅ Mensaje copiado'));
+  });
+
+  /* Preguntas frecuentes (chips) */
+  CHIPS.forEach(id => {
+    const it = INTENTS[id]; if (!it || !it.chip) return;
+    const c = el('button', 'hpv-chip', it.chip);
+    c.type = 'button'; c.dataset.hpvAct = 'q'; c.dataset.arg = id;
+    faq.appendChild(c);
+  });
+
+  window.HPVChat = { abrir, cerrar };
+})();

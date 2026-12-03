@@ -505,10 +505,13 @@
                   <input type="text" id="nuevoNombre" placeholder="Nombre del auspiciante" aria-label="Nombre del auspiciante">
                   <input type="email" id="nuevoEmail" placeholder="Correo (opcional)" aria-label="Correo" style="flex:1">
                   <input type="tel" id="nuevoTelefono" placeholder="WhatsApp (opcional)" aria-label="WhatsApp" style="flex:1">
+                  <label class="ausp-anon-chk"><input type="checkbox" id="nuevoAnonimo"> Prefiere anonimato (no publicar)</label>
                   <button id="btnAgregar" type="button">Agregar</button>
                 </div>
                 <div class="auspiciantes-list" id="listaAuspiciantes"></div>
-                <p style="font-size:.8rem;color:var(--gris);margin-top:1rem">💡 Los datos se guardan solo en tu navegador. Registra únicamente datos de personas que te autorizaron a contactarlas (Ley Orgánica de Protección de Datos Personales).</p>
+                <p id="auspSyncMsg" class="ausp-sync-msg" role="status" aria-live="polite"></p>
+                <p style="font-size:.8rem;color:var(--gris);margin-top:1rem">🤝 Los auspiciantes que <b>no</b> sean anónimos se publican solos en “Nuestros aliados del corazón” (solo nombre; correo y WhatsApp nunca se publican). Usa el botón <b>Publicar en Aliados</b> de cada fila para publicar o retirar a alguien, y luego pulsa “Publicar cambios ahora” (tarjeta ☁️) para que lo vean todos los dispositivos.</p>
+                <p style="font-size:.8rem;color:var(--gris);margin-top:.6rem">💡 Los datos se guardan solo en tu navegador. Registra únicamente datos de personas que te autorizaron a contactarlas (Ley Orgánica de Protección de Datos Personales).</p>
               </div>
             </div>
           </div>
@@ -1046,13 +1049,18 @@
             </select>
           </div>
           <div class="campo"><label for="mensaje">Mensaje / Pregunta *</label><textarea id="mensaje" name="mensaje" placeholder="Cuéntanos sobre tu interés o consulta…" required></textarea></div>
+          <fieldset class="campo ct-aparecer" id="grupoAparecer">
+            <legend>¿Deseas que tu nombre/marca aparezca en “Nuestros Aliados del Corazón” o prefieres conservar el anonimato? *</legend>
+            <label class="ct-opcion"><input type="radio" name="aparecer" id="aparecerSi" value="si"> <span><b>Sí, quiero aparecer</b><small>Mi nombre o marca se mostrará en la sección pública de aliados.</small></span></label>
+            <label class="ct-opcion"><input type="radio" name="aparecer" id="aparecerAnonimo" value="anonimo"> <span><b>Prefiero conservar el anonimato</b><small>Mi aporte se recibe con gratitud, sin publicar mi nombre.</small></span></label>
+          </fieldset>
           <div style="display:flex;flex-direction:column;gap:.7rem;margin-top:.6rem">
             <button type="submit" class="btn btn-dorado" style="width:100%;justify-content:center">✉️ Enviar mensaje</button>
             <button type="button" class="btn btn-verde" id="btnWAForm" style="width:100%;justify-content:center">💬 Enviar por WhatsApp</button>
           </div>
           <label class="consent"><input type="checkbox" id="consentContacto"> <span>He leído la <a href="#legal-privacidad">Política de Privacidad</a> y autorizo que usen mis datos para responder este mensaje y, si me sumo, enviarme mi certificado e informe.</span></label>
           <p class="nota">🔒 Usamos tus datos solo para responderte. No los vendemos ni los compartimos. Detalles en <a href="#legal-privacidad">Privacidad y datos personales</a>.</p>
-          <div class="form-msg" id="formMsg">✅ ¡Gracias! Se abrió tu correo con el mensaje. Al sumarte como auspiciante recibirás certificado digital e informe al cierre de campaña.</div>
+          <div class="form-msg" id="formMsg">✅ ¡Gracias! Recibimos tu mensaje. Te enviamos al instante un correo con la información para colaborar; si no lo ves, revisa tu carpeta de spam.</div>
         </form>
       </div>
     </div>
@@ -1135,7 +1143,7 @@
     <article class="lp-card">
       <h2>Qué datos tratamos y para qué</h2>
       <ul>
-        <li><b>Formulario de contacto:</b> nombre, correo, teléfono, ciudad y mensaje. Base: consentimiento. El formulario no guarda datos en el servidor: abre tu correo o WhatsApp.</li>
+        <li><b>Formulario de contacto:</b> nombre, correo, teléfono, ciudad, mensaje y tu preferencia de aparecer o no como aliado. Base: consentimiento. Se guardan en una hoja privada del equipo, te enviamos un correo automático de respuesta y, según el botón, también puedes enviar el mensaje por WhatsApp.</li>
         <li><b>Auspiciantes y aliados:</b> nombre y, si los diste, correo y teléfono, para certificados e informes.</li>
         <li><b>Mensajes de la comunidad:</b> se guardan en tu navegador.</li>
         <li><b>Fotos y videos:</b> ver sección de imágenes de menores.</li>
@@ -1408,6 +1416,54 @@
     </div>
   </div>
 </div>
+
+<!-- MODAL · Confirmación de Contáctanos (respuesta inmediata + cuentas para aportar) -->
+<div class="ct-modal" id="ctModal" role="dialog" aria-modal="true" aria-labelledby="ctModalTitulo" hidden>
+  <div class="ct-modal-box">
+    <button type="button" class="ct-modal-x" id="ctModalX" aria-label="Cerrar">×</button>
+    <div class="ct-modal-ico" aria-hidden="true">🎄</div>
+    <h3 id="ctModalTitulo">¡Gracias por querer sumarte!</h3>
+    <p class="ct-modal-estado" id="ctModalEstado" role="status" aria-live="polite"></p>
+    <div class="ct-modal-msg" id="ctModalMsg"></div>
+    <div class="ct-cuentas">
+      <div class="ct-cuenta">
+        <b>Banco Pichincha</b><span>Ahorros · Henry Rubio</span><code>2201925043</code>
+        <button type="button" class="btn btn-dorado" data-copiar-cuenta="2201925043" data-banco="Banco Pichincha">📋 Copiar cuenta Pichincha</button>
+      </div>
+      <div class="ct-cuenta">
+        <b>Banco Guayaquil</b><span>Ahorros · Deysi Rubio</span><code>9692962</code>
+        <button type="button" class="btn btn-dorado" data-copiar-cuenta="9692962" data-banco="Banco Guayaquil">📋 Copiar cuenta Guayaquil</button>
+      </div>
+    </div>
+    <div class="ct-modal-acciones">
+      <button type="button" class="btn btn-ghost" id="ctModalCopiarTodo">📋 Copiar mensaje completo</button>
+      <button type="button" class="btn btn-primary" id="ctModalCerrar">Entendido</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================
+     CHATBOT NAVIDEÑO · «¿Cómo ayudar? Asistente en vivo» (respuestas inmediatas)
+     ============================================================ -->
+<button type="button" class="hpv-chat-fab" id="hpvChatFab" aria-label="Abrir asistente en vivo: ¿Cómo ayudar?" aria-expanded="false" aria-controls="hpvChat">
+  <span class="hpv-fab-ico" aria-hidden="true">💬</span>
+  <span class="hpv-fab-txt"><b>¿Cómo ayudar?</b><small>Asistente en vivo</small></span>
+  <span class="hpv-fab-dot" aria-hidden="true"></span>
+</button>
+<section class="hpv-chat" id="hpvChat" role="dialog" aria-label="Asistente navideño de Hermandad para la Vida" hidden>
+  <header class="hpv-chat-head">
+    <span class="hpv-chat-av" aria-hidden="true">🎄</span>
+    <div class="hpv-chat-tit"><b>Asistente navideño</b><small>Hermandad para la Vida · responde al instante</small></div>
+    <button type="button" class="hpv-chat-x" id="hpvChatX" aria-label="Cerrar asistente">×</button>
+  </header>
+  <div class="hpv-chat-body" id="hpvChatBody" role="log" aria-live="polite"></div>
+  <div class="hpv-chat-faq" id="hpvChatFaq" aria-label="Preguntas frecuentes"></div>
+  <form class="hpv-chat-form" id="hpvChatForm" autocomplete="off">
+    <input type="text" id="hpvChatInput" maxlength="500" placeholder="Escribe tu pregunta…" aria-label="Escribe tu pregunta">
+    <button type="submit" aria-label="Enviar pregunta">➤</button>
+  </form>
+  <p class="hpv-chat-nota">🔒 Si dejas tus datos aquí, los usamos solo para responderte. <a href="#legal-privacidad">Privacidad</a></p>
+</section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>

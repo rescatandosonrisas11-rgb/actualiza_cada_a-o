@@ -14,6 +14,17 @@
  *  5) Guarda cada movimiento de caja que registra el equipo en la pestaña PRIVADA "Movimientos_Caja"
  *     de la misma hoja de cálculo. Solo el rol "admin" puede leer el historial consolidado.
  *
+ *  6) CONTÁCTANOS (v4): el formulario público envía la acción "contacto" (sin clave). El script:
+ *       · guarda el mensaje en la pestaña PRIVADA "Contactos_Web",
+ *       · te avisa por correo (MailApp) a CORREO_AVISO (propiedad opcional; por defecto
+ *         rescatandosonrisas11@gmail.com) y
+ *       · responde AL INSTANTE al visitante con el mensaje de gracias y las cuentas para aportar.
+ *     MailApp pide un permiso nuevo (enviar correo): tras pegar esta versión ejecuta "autorizar"
+ *     otra vez, acepta el permiso y publica una NUEVA VERSIÓN de la implementación.
+ *     Cuota de Google: ≈100 correos/día en cuentas gratuitas (1.500 en Workspace); cada contacto gasta 2.
+ *  7) ALIADOS: la lista pública "aliados_publicos_v1" se limpia en el servidor al publicar:
+ *     solo se guardan nombre y descripción (nunca correo ni teléfono).
+ *
  * CONFIGURACIÓN (una sola vez, ~7 minutos):
  *  1. Entra a https://script.google.com con la cuenta de Google de la Hermandad.
  *     Abre tu proyecto (o crea "Proyecto nuevo") y pega TODO este archivo.
@@ -62,6 +73,17 @@ const MOV_COLS = MOV_ENCABEZADOS.length;          // 16
 const MOV_MAX_POR_MINUTO = 90;                    // tope global anti-spam
 const MOV_MAX_FILAS = 20000;                      // filas que puede devolver listarMovimientos
 const MOV_MAX_LOTE = 200;                         // movimientos por petición de importar/actualizar
+
+// Contáctanos (formulario público)
+const HOJA_CONTACTOS = 'Contactos_Web';
+const CONTACTOS_ENCABEZADOS = ['Fecha', 'Nombre', 'Correo', 'Telefono', 'Ciudad', 'Motivo', 'Mensaje',
+  'AparecerEnAliados', 'Canal', 'RespuestaAutomatica'];
+const CONTACTOS_COLS = CONTACTOS_ENCABEZADOS.length;   // 10
+const CONTACTO_MAX_POR_MINUTO = 20;                 // tope global anti-spam
+const CONTACTO_REPETIR_RESPUESTA_S = 6 * 60 * 60;   // misma dirección: 1 respuesta automática cada 6 h
+const CORREO_AVISO_DEFECTO = 'rescatandosonrisas11@gmail.com';
+const ASUNTO_RESPUESTA = 'Gracias por tu interés — Hermandad para la Vida';
+const MAX_ALIADOS = 200;
 
 // KPI
 const HOJA_KPI = 'KPI_Visitas';
@@ -122,7 +144,7 @@ function cuerpoPost_(e) {
 }
 
 /**
- * Escritura. Rutas públicas: "kpi" (métricas anónimas) y "verificarClave".
+ * Escritura. Rutas públicas: "kpi" (métricas anónimas), "contacto" (formulario Contáctanos) y "verificarClave".
  * Todo lo demás exige un token de sesión válido. Con token de rol "equipo" solo se permiten
  * "ping", "cerrarSesion" y "guardarMovimiento"; el resto exige rol "admin".
  */
@@ -133,6 +155,7 @@ function doPost(e) {
     const a = String(p.accion || '').trim();
     if (a === 'kpi') return respuesta_(registrarVisita_(p));
     if (a === 'verificarClave') return respuesta_(verificarClave(p.clave));
+    if (a === 'contacto') return respuesta_(registrarContacto_(p));   // formulario público (sin clave)
 
     if (!sesionValida_(p.token)) {
       return respuesta_({ ok: false, codigo: 'SESION', error: 'Sesión no válida o vencida. Vuelve a entrar al panel.' });
@@ -310,6 +333,9 @@ function autorizar() {
     Logger.log('Se creó CLAVE_EQUIPO con el valor provisional "' + CLAVE_EQUIPO_DEFECTO + '". Cámbiala en Propiedades del script.');
   }
   hojaMov_();   // crea la pestaña privada Movimientos_Caja
+  hojaContactos_();   // crea la pestaña privada Contactos_Web
+  // Referencia a MailApp: hace que Google pida el permiso de enviar correo (respuesta automática de Contáctanos).
+  Logger.log('Cuota de correo disponible hoy: ' + MailApp.getRemainingDailyQuota());
   Logger.log('Listo. Hoja de cálculo: ' + sh.getParent().getUrl() + ' (pestañas KPI_Visitas y ' + HOJA_MOV + ').');
 }
 
@@ -351,7 +377,7 @@ function guardarContenido_(p) {
     const v = p.datos[k];
     if (typeof v !== 'string') return { ok: false, error: 'Dato inválido en ' + k };
     if (v.length > MAX_VALOR_CHARS) return { ok: false, error: 'La sección ' + k + ' es demasiado grande' };
-    limpio[k] = v;
+    limpio[k] = (k === 'aliados_publicos_v1') ? limpiarAliados_(v) : v;
   }
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) return { ok: false, error: 'Servidor ocupado. Intenta de nuevo.' };
@@ -371,6 +397,26 @@ function guardarContenido_(p) {
     try { CacheService.getScriptCache().remove('contenido'); } catch (e) {}
     return { ok: true, actualizado: actualizado };
   } finally { lock.releaseLock(); }
+}
+
+/**
+ * Lista pública de "Nuestros aliados del corazón": solo se conserva lo que se muestra en la web
+ * (id, nombre, descripción y la marca "fijo"). Correo, teléfono y cualquier otro dato NUNCA se publican.
+ */
+function limpiarAliados_(txt) {
+  const lista = leerJson_(txt, []);
+  if (!Array.isArray(lista)) return '[]';
+  const t = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, ' ').trim().slice(0, max);
+  const salida = [];
+  lista.slice(0, MAX_ALIADOS).forEach(a => {
+    if (!a || typeof a !== 'object') return;
+    const nombre = t(a.nombre, 120);
+    if (!nombre) return;
+    const o = { id: t(a.id, 64) || Utilities.getUuid(), nombre: nombre, desc: t(a.desc, 200) };
+    if (a.fijo === true) o.fijo = true;
+    salida.push(o);
+  });
+  return JSON.stringify(salida);
 }
 
 /** Intercambia la publicación actual con la anterior (pulsarlo otra vez vuelve a la actual). */
@@ -431,6 +477,137 @@ function leerContenido_() {
   if (!it.hasNext()) return { ok: true, actualizado: null, datos: {} };
   const o = JSON.parse(it.next().getBlob().getDataAsString());
   return { ok: true, actualizado: o.actualizado, datos: o.datos || {} };
+}
+
+/* =========================================================================
+ *  CONTÁCTANOS (pestaña privada "Contactos_Web" + respuesta automática por correo)
+ * ========================================================================= */
+
+function hojaContactos_() {
+  const ss = libro_();
+  let sh = ss.getSheetByName(HOJA_CONTACTOS);
+  if (!sh) {
+    sh = ss.insertSheet(HOJA_CONTACTOS);
+    sh.getRange(1, 1, 1, CONTACTOS_COLS).setValues([CONTACTOS_ENCABEZADOS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange('A:J').setNumberFormat('@');         // texto plano: nada se interpreta como fórmula
+  }
+  return sh;
+}
+
+/** Texto plano para correos: quita caracteres de control (conserva saltos de línea) y limita el largo. */
+function textoPlano_(v, max) {
+  return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u2028\u2029]/g, ' ').trim().slice(0, max || 500);
+}
+function correoValido_(s) {
+  return s.length <= 120 && /^[^\s@,;:<>()\[\]"']+@[^\s@,;:<>()\[\]"']+\.[^\s@,;:<>()\[\]"']{2,}$/.test(s);
+}
+function escHtml_(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** Mensaje de respuesta inmediata (texto exacto acordado). */
+function textoRespuestaAutomatica_() {
+  return [
+    'Saludos, gracias por tu gran interés de apoyar en esta campaña es un verdadero gusto. ',
+    '💳 Si deseas colaborar con un aporte económico estas son las cuentas a las cuales puedes transferir:',
+    '',
+    '- Banco: Banco Pichincha',
+    'Tipo de cuenta: Ahorros',
+    'Número: 2201925043',
+    'Nombre: Henry Rubio',
+    'CI: 1720018009',
+    '',
+    '- Banco: Banco Guayaquil',
+    'Tipo de cuenta: Ahorros',
+    'Número: 9692962',
+    'Nombre: Deysi Rubio',
+    'CI: 1713617155',
+    '',
+    'Nos compartes tus datos como: ',
+    'Nombre, correo, WhatsApp, para agregarte en nuestra página o prefieres conservar el anonimato.'
+  ].join('\n');
+}
+
+/**
+ * Público (sin clave). Registra el mensaje de Contáctanos, avisa al equipo y responde al visitante al instante.
+ * Defensas: validación del correo, tope global por minuto, una respuesta automática por dirección cada 6 h
+ * (para que nadie use el formulario para llenar de correo a un tercero) y celdas a prueba de fórmulas.
+ */
+function registrarContacto_(p) {
+  const nombre = textoPlano_(p.nombre, 100);
+  const correo = textoPlano_(p.email, 120).toLowerCase();
+  const mensaje = textoPlano_(p.mensaje, 1500);
+  if (!nombre || !mensaje) return { ok: false, error: 'Faltan el nombre o el mensaje.' };
+  if (!correoValido_(correo)) return { ok: false, error: 'Correo no válido.' };
+
+  const cache = CacheService.getScriptCache();
+  const clave = 'ct_' + Math.floor(Date.now() / 60000);
+  const n = Number(cache.get(clave) || 0);
+  if (n >= CONTACTO_MAX_POR_MINUTO) return { ok: false, error: 'Demasiados mensajes en poco tiempo. Intenta de nuevo en un minuto.' };
+  cache.put(clave, String(n + 1), 120);
+
+  const telefono = textoPlano_(p.telefono, 40);
+  const ciudad = textoPlano_(p.ciudad, 60);
+  const motivo = textoPlano_(p.motivo, 80) || 'Consulta';
+  const aparecer = p.aparecer === 'si' ? 'Sí, quiere aparecer en Aliados' : (p.aparecer === 'anonimo' ? 'Prefiere anonimato' : 'Sin respuesta');
+  const canal = p.canal === 'whatsapp' ? 'WhatsApp' : (p.canal === 'chatbot' ? 'Chatbot' : 'Correo');
+
+  // 1) Respuesta inmediata al visitante (máx. una por dirección cada 6 horas)
+  let respuesta = 'No enviada';
+  const llaveRepetido = 'ctr_' + huella_(correo);
+  if (cache.get(llaveRepetido)) {
+    respuesta = 'Omitida (ya se le respondió hace poco)';
+  } else {
+    try {
+      const cuerpo = textoRespuestaAutomatica_();
+      MailApp.sendEmail({
+        to: correo,
+        subject: ASUNTO_RESPUESTA,
+        body: cuerpo,
+        htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.55;color:#2D2A26;white-space:pre-wrap">' + escHtml_(cuerpo) + '</div>',
+        name: 'Hermandad para la Vida',
+        replyTo: String(props_().getProperty('CORREO_AVISO') || CORREO_AVISO_DEFECTO).trim()
+      });
+      cache.put(llaveRepetido, '1', CONTACTO_REPETIR_RESPUESTA_S);
+      respuesta = 'Enviada';
+    } catch (err) {
+      Logger.log('contacto/respuesta: ' + err);
+      respuesta = 'Error al enviar';
+    }
+  }
+
+  // 2) Aviso al equipo
+  try {
+    const aviso = String(props_().getProperty('CORREO_AVISO') || CORREO_AVISO_DEFECTO).trim();
+    MailApp.sendEmail({
+      to: aviso,
+      replyTo: correo,
+      subject: 'Contacto web — ' + motivo.replace(/[\r\n]+/g, ' '),
+      body: 'Nuevo mensaje desde la página (' + canal + ')\n\n' +
+        'Nombre: ' + nombre + '\nCorreo: ' + correo + '\nTeléfono: ' + telefono + '\nCiudad: ' + ciudad + '\n' +
+        'Motivo: ' + motivo + '\nAparecer en Aliados: ' + aparecer + '\n\n' + mensaje + '\n\n' +
+        'Respuesta automática al visitante: ' + respuesta,
+      name: 'Página Hermandad para la Vida'
+    });
+  } catch (err) { Logger.log('contacto/aviso: ' + err); }
+
+  // 3) Registro privado en la hoja
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(10000)) {
+    try {
+      const sh = hojaContactos_();
+      const ultima = sh.getLastRow();
+      if (ultima + 1 > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), 500);
+      sh.getRange(ultima + 1, 1, 1, CONTACTOS_COLS).setValues([[
+        new Date().toISOString(), celdaSegura_(nombre, 100), celdaSegura_(correo, 120), celdaSegura_(telefono, 40),
+        celdaSegura_(ciudad, 60), celdaSegura_(motivo, 80), celdaSegura_(mensaje, 1500),
+        aparecer, canal, respuesta
+      ]]);
+    } catch (err) { Logger.log('contacto/hoja: ' + err); }
+    finally { lock.releaseLock(); }
+  }
+  return { ok: true, respuesta: respuesta };
 }
 
 /* =========================================================================
