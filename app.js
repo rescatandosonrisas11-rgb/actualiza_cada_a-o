@@ -2477,7 +2477,8 @@ function renderMovimientos() {
       m.archivoNombre ? `📎 ${esc(m.archivoNombre)}` : '',
       m.registradoPor === 'equipo' ? '📱 Registrado por el equipo' : ''
     ].filter(Boolean).join(' · ');
-    return `<div style="display:flex;align-items:flex-start;gap:.8rem;padding:.7rem .9rem;background:#fff;border-radius:12px;margin-bottom:.5rem;border:1px solid rgba(45,42,38,.07)">
+    const editando = movEditId === m.id;
+    return `<div class="mov-card${editando ? ' mov-editando' : ''}" data-mov-id="${esc(m.id)}" style="display:flex;align-items:flex-start;gap:.8rem;padding:.7rem .9rem;background:#fff;border-radius:12px;margin-bottom:.5rem;border:1px solid rgba(45,42,38,.07)">
       <div style="font-weight:800;color:${color};min-width:78px">${ing ? '+' : '−'}${usd(m.monto)}</div>
       <div style="flex:1;min-width:0">
         <div style="font-weight:700;font-size:.9rem">${esc(m.categoria)} ${badge}${badgePend}</div>
@@ -2486,16 +2487,19 @@ function renderMovimientos() {
         ${m.observaciones ? `<div style="font-size:.74rem;color:var(--gris);font-style:italic">Obs.: ${esc(m.observaciones)}</div>` : ''}
       </div>
       ${pendAprob ? `<button data-aprobar="${m.id}" class="btn-aprobar-mov" style="background:rgba(27,154,170,.14);border:none;border-radius:8px;padding:0 .6rem;height:32px;cursor:pointer;color:var(--verde-osc);font-weight:800;font-size:.78rem;white-space:nowrap" title="Aprobar este egreso">✔ Aprobar</button>` : ''}
+      ${esAdmin() ? `<button type="button" data-edit-id="${esc(m.id)}" class="btn-edit-mov" title="Editar este movimiento">✏️ Editar</button>` : ''}
       <button data-id="${m.id}" class="btn-del-mov" style="background:rgba(230,57,70,.1);border:none;border-radius:8px;width:32px;height:32px;cursor:pointer;color:var(--rojo)" title="Eliminar">🗑</button>
     </div>`;
   }).join('');
   cont.querySelectorAll('.btn-del-mov').forEach(btn => btn.addEventListener('click', () => {
     if (confirm('¿Eliminar este movimiento? (También se elimina de la central.)')) {
       const id = btn.dataset.id;
+      if (movEditId === id) salirEdicionMov();
       movimientos = movimientos.filter(x => x.id !== id); guardarMovimientos(); movEliminarNube(id);
     }
   }));
   cont.querySelectorAll('.btn-aprobar-mov').forEach(btn => btn.addEventListener('click', () => movAprobar(btn.dataset.aprobar)));
+  cont.querySelectorAll('.btn-edit-mov').forEach(btn => btn.addEventListener('click', () => iniciarEdicionMov(btn.dataset.editId)));
 }
 $('filtroTipo')?.addEventListener('change', renderMovimientos);
 $('filtroResp')?.addEventListener('change', renderMovimientos);
@@ -2654,6 +2658,29 @@ $('btnGuardarMov')?.addEventListener('click', async () => {
       try { archivoData = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); }); } catch {}
     }
   }
+  if (movEditId) {   // ---- MODO EDICIÓN: actualiza el registro existente en su misma posición (sin duplicar) ----
+    const idx = movimientos.findIndex(x => x.id === movEditId);
+    if (idx < 0) { alert('El movimiento que editabas ya no existe (¿se eliminó o se sincronizó?). Se sale del modo edición.'); salirEdicionMov(); return; }
+    if (!esAdmin()) { alert('Solo el administrador puede editar movimientos.'); return; }
+    const ant = movimientos[idx];
+    const act = Object.assign({}, ant, {
+      tipo, fecha: $('movFecha').value || ant.fecha, monto: Math.round(monto * 100) / 100, categoria: $('movCategoria').value, descripcion,
+      factura: g('movFactura'), responsable, responsableCargo: equipo.find(e => e.nombre === responsable)?.cargo || ant.responsableCargo || '',
+      aprobadoPor, metodo: $('movMetodo').value, respaldo, tercero: g('movTercero'), ruc: g('movRuc'), observaciones,
+      archivoNombre: archivoNombre || ant.archivoNombre || '', archivoData: archivoNombre ? archivoData : (ant.archivoData || '')
+    });
+    movimientos[idx] = act;                    // misma posición, mismo ID
+    salirEdicionMov();
+    guardarMovimientos();                      // recalcula caja, barras públicas, arqueo y lista
+    const btnA = $('btnGuardarMov'); if (btnA) { btnA.disabled = true; btnA.textContent = 'Actualizando en la central…'; }
+    const okNube = await movActualizarNube([act]);
+    if (btnA) { btnA.disabled = false; btnA.textContent = 'Guardar movimiento'; }
+    movPintarEstado();
+    alert(okNube
+      ? '✅ Movimiento actualizado y sincronizado con la central. Totales, transparencia y arqueo recalculados.'
+      : '⚠️ Movimiento actualizado en este equipo (totales recalculados). Aún no llegó a la central: se reintentará al sincronizar o al pulsar «Publicar cambios ahora».');
+    return;
+  }
   const nuevo = {
     id: crypto.randomUUID(), tipo, fecha: $('movFecha').value, monto, categoria: $('movCategoria').value, descripcion,
     factura: g('movFactura'), responsable, responsableCargo: equipo.find(e => e.nombre === responsable)?.cargo || '',
@@ -2678,7 +2705,62 @@ function limpiarForm() {
   ['movMonto','movDesc','movFactura','movTercero','movRuc','movObs'].forEach(id => $(id).value = '');
   if ($('movArchivo')) $('movArchivo').value = '';
 }
-$('btnLimpiarMov')?.addEventListener('click', limpiarForm);
+/* ---------- EDICIÓN DE MOVIMIENTOS (solo administrador) ---------- */
+let movEditId = null;
+const MOV_EDIT_KEY = 'mov_editar_pend_v1';   // IDs editados cuyo cambio aún no llegó a la central
+function movAsegurarOpcion(id, valor) {   // si el valor guardado no está en la lista (p. ej. persona quitada), se agrega para no perderlo
+  const sel = $(id); if (!sel || valor === undefined || valor === null || valor === '') return;
+  if (![...sel.options].some(o => o.value === valor || o.text === valor)) { const o = document.createElement('option'); o.value = valor; o.textContent = valor; sel.appendChild(o); }
+  sel.value = valor;
+}
+function iniciarEdicionMov(id) {
+  if (!esAdmin()) return;
+  const m = movimientos.find(x => x.id === id); if (!m) { alert('No se encontró ese movimiento.'); return; }
+  movEditId = id;
+  const set = (k, v) => { const el = $(k); if (el) el.value = v == null ? '' : v; };
+  set('movTipo', m.tipo); set('movFecha', m.fecha || ''); set('movMonto', Number(m.monto).toFixed(2));
+  movAsegurarOpcion('movCategoria', m.categoria); movAsegurarOpcion('movResp', m.responsable);
+  if ($('movAprob')) { $('movAprob').disabled = false; if (m.aprobadoPor) movAsegurarOpcion('movAprob', m.aprobadoPor); else $('movAprob').value = ''; }
+  movAsegurarOpcion('movMetodo', m.metodo); movAsegurarOpcion('movRespaldo', m.respaldo);
+  set('movTercero', m.tercero); set('movRuc', m.ruc); set('movDesc', m.descripcion); set('movFactura', m.factura); set('movObs', m.observaciones);
+  if ($('movArchivo')) $('movArchivo').value = '';
+  movPintarBannerEdicion(m);
+  const btn = $('btnGuardarMov'); if (btn) btn.textContent = '💾 Actualizar movimiento';
+  const cancel = $('btnCancelarEdicionMov'); if (cancel) cancel.style.display = '';
+  const bloque = $('bloqueRegistroMov'); if (bloque) { bloque.classList.add('mov-form-editando'); bloque.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  renderMovimientos();
+}
+function movPintarBannerEdicion(m) {
+  let b = $('bannerEdicionMov');
+  if (!b) {
+    b = document.createElement('div'); b.id = 'bannerEdicionMov'; b.className = 'mov-banner-edicion'; b.setAttribute('role', 'status');
+    const bloque = $('bloqueRegistroMov'); const h3 = bloque && bloque.querySelector('h3');
+    if (h3) h3.insertAdjacentElement('afterend', b); else if (bloque) bloque.prepend(b);
+  }
+  b.innerHTML = '✏️ <b>Editando movimiento seleccionado</b>' + (m ? ' · ' + esc(m.categoria || '') + ' · ' + usd(m.monto) : '') +
+    '<small>Los cambios reemplazan este registro (no se crea uno nuevo). El archivo adjunto se conserva salvo que subas otro.</small>';
+  b.style.display = '';
+}
+function salirEdicionMov() {
+  movEditId = null;
+  $('bannerEdicionMov') && ($('bannerEdicionMov').style.display = 'none');
+  $('bloqueRegistroMov')?.classList.remove('mov-form-editando');
+  const btn = $('btnGuardarMov'); if (btn) btn.textContent = 'Guardar movimiento';
+  const cancel = $('btnCancelarEdicionMov'); if (cancel) cancel.style.display = 'none';
+  limpiarForm();
+  ['movDesc','movFactura','movTercero','movRuc','movObs'].forEach(k => { if ($(k)) $(k).value = ''; });
+  ['movTipo','movCategoria','movMetodo','movRespaldo'].forEach(k => { if ($(k)) $(k).selectedIndex = 0; });
+  ['movResp','movAprob'].forEach(k => { if ($(k)) $(k).value = ''; });
+  if ($('movFecha')) $('movFecha').value = new Date().toISOString().slice(0, 10);
+  renderMovimientos();
+}
+(function movPrepararBotonCancelar() {
+  const guardar = $('btnGuardarMov'); if (!guardar || $('btnCancelarEdicionMov')) return;
+  const c = document.createElement('button'); c.type = 'button'; c.id = 'btnCancelarEdicionMov'; c.className = 'btn btn-ghost btn-cancelar-edicion'; c.style.display = 'none';
+  c.textContent = 'Cancelar edición'; c.addEventListener('click', salirEdicionMov);
+  guardar.insertAdjacentElement('afterend', c);
+})();
+$('btnLimpiarMov')?.addEventListener('click', () => { if (movEditId) salirEdicionMov(); else limpiarForm(); });
 
 $('btnArqueo')?.addEventListener('click', () => {
   const { saldo } = actualizarCaja();
@@ -2776,6 +2858,8 @@ async function movSincronizarAdmin() {
     const restantes = [];
     for (const id of borrar) { try { await _nubePost({ accion: 'eliminarMovimiento', id }); } catch (e) { restantes.push(id); } }
     try { localStorage.setItem(MOV_BORRAR_KEY, JSON.stringify(restantes)); } catch (e) {}
+    // a2) Ediciones pendientes (para que la descarga no sobrescriba el cambio local con datos viejos)
+    await movFlushEdiciones();
     // b) Lo que hay en la central
     const j = await _nubePost({ accion: 'listarMovimientos' });
     const servidor = Array.isArray(j.movimientos) ? j.movimientos : [];
@@ -2791,7 +2875,8 @@ async function movSincronizarAdmin() {
       } catch (e) { console.warn('Movimientos/importar:', e); break; }
     }
     // d) Resultado: central + lo local que aún no pudo subirse
-    const fus = servidor.filter(x => !restantes.includes(x.id)).map(x => movDesdeNube(x, locales.get(x.id)));
+    let editPend = []; try { editPend = JSON.parse(localStorage.getItem(MOV_EDIT_KEY) || '[]'); } catch (e) {}
+    const fus = servidor.filter(x => !restantes.includes(x.id)).map(x => (editPend.includes(x.id) && locales.get(x.id)) ? locales.get(x.id) : movDesdeNube(x, locales.get(x.id)));
     aSubir.forEach(m => { if (subidos.has(m.id)) m.sincronizado = true; fus.push(m); });
     movimientos = fus;
     movGuardarLocal();
@@ -2813,15 +2898,37 @@ async function movEliminarNube(id) {
     movPintarEstado('⚠️ El movimiento se quitó aquí, pero no se pudo quitar de la central todavía; se reintentará al sincronizar.');
   }
 }
+function _movEditPend(op, ids) {
+  let l = []; try { l = JSON.parse(localStorage.getItem(MOV_EDIT_KEY) || '[]'); } catch (e) {}
+  if (op === 'add') ids.forEach(i => { if (!l.includes(i)) l.push(i); });
+  else if (op === 'del') l = l.filter(i => !ids.includes(i));
+  try { localStorage.setItem(MOV_EDIT_KEY, JSON.stringify(l)); } catch (e) {}
+  return l;
+}
+/** Envía a la central los cambios de movimientos existentes. Devuelve true si todo llegó. Si falla, queda pendiente y se reintenta. */
 async function movActualizarNube(lista) {
-  if (!esAdmin() || !lista || !lista.length) return;
+  if (!esAdmin() || !lista || !lista.length) return false;
   const unicos = [...new Map(lista.map(m => [m.id, m])).values()];
+  _movEditPend('add', unicos.map(m => m.id));
   try {
     for (let i = 0; i < unicos.length; i += 100) await _nubePost({ accion: 'actualizarMovimientos', movimientos: unicos.slice(i, i + 100).map(movParaNube) });
+    _movEditPend('del', unicos.map(m => m.id));
+    return true;
   } catch (e) {
     console.warn('Movimientos/actualizar:', e);
-    movPintarEstado('⚠️ El cambio se guardó aquí, pero no se pudo actualizar en la central.');
+    movPintarEstado('⚠️ El cambio se guardó aquí, pero no se pudo actualizar en la central; se reintentará al sincronizar.');
+    return false;
   }
+}
+/** Reenvía ediciones pendientes (antes de descargar de la central, para no pisar el cambio local con datos viejos). */
+async function movFlushEdiciones() {
+  if (!esAdmin()) return true;
+  let ids = []; try { ids = JSON.parse(localStorage.getItem(MOV_EDIT_KEY) || '[]'); } catch (e) {}
+  if (!ids.length) return true;
+  const lista = movimientos.filter(m => ids.includes(m.id));
+  _movEditPend('del', ids.filter(i => !lista.some(m => m.id === i)));   // ya no existen localmente
+  if (!lista.length) return true;
+  return await movActualizarNube(lista);
 }
 /** Solo administrador: aprueba un egreso que registró el equipo. */
 function movAprobar(id) {
@@ -2871,6 +2978,7 @@ function aplicarModoAcceso() {
   }
 }
 $('btnSyncMov')?.addEventListener('click', movSincronizarAdmin);
+$('nubePublicarBtn')?.addEventListener('click', () => { if (esAdmin()) movFlushEdiciones().catch(e => console.warn('Movimientos/pendientes:', e)); });
 window.addEventListener('online', () => { if (!estaDesbloqueado()) return; if (esAdmin()) movSincronizarAdmin(); else movReintentarPendientes(); });
 window.addEventListener('load', () => { try { aplicarModoAcceso(); } catch (e) { console.warn('Modo de acceso:', e); } });
 

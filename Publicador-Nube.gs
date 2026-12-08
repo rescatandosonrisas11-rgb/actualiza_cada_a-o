@@ -740,24 +740,30 @@ function listarMovimientos_() {
   return { ok: true, total: movimientos.length, movimientos: movimientos, hoja: sh.getParent().getUrl() };
 }
 
-/** SOLO admin. Reemplaza los datos (no el ID, la fecha de registro ni el rol de origen) de movimientos existentes. */
+/** SOLO admin. Reemplaza los datos (no el ID, la fecha de registro ni el rol de origen) de movimientos existentes.
+ *  Si un ID aún no está en la hoja (p. ej. nunca llegó a la central), se agrega como fila nueva: nunca se duplica. */
 function actualizarMovimientos_(p) {
   const lista = Array.isArray(p.movimientos) ? p.movimientos.slice(0, MOV_MAX_LOTE) : [];
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) return { ok: false, error: 'Servidor ocupado. Intenta de nuevo.' };
   try {
     const sh = hojaMov_();
-    const idx = indiceMov_(sh);
+    const idx = indiceMov_(sh), nuevas = [];
     let actualizados = 0;
     lista.forEach(m => {
-      const fila = filaMovimiento_(m, 'admin', null);
+      const fila = filaMovimiento_(m, 'admin', { conservarRegistro: true });
       if (!fila) return;
       const nroFila = idx[fila[0]];
-      if (!nroFila || nroFila < 2) return;
-      sh.getRange(nroFila, 4, 1, MOV_COLS - 3).setValues([fila.slice(3)]);   // columnas D..P
-      actualizados++;
+      if (nroFila && nroFila >= 2) {
+        sh.getRange(nroFila, 4, 1, MOV_COLS - 3).setValues([fila.slice(3)]);   // columnas D..P (conserva A=ID, B=FechaRegistro, C=Rol)
+        actualizados++;
+      } else if (!nroFila) {
+        idx[fila[0]] = -1;
+        nuevas.push(fila);
+      }
     });
-    return { ok: true, actualizados: actualizados };
+    agregarFilas_(sh, nuevas);
+    return { ok: true, actualizados: actualizados, agregados: nuevas.length };
   } finally { lock.releaseLock(); }
 }
 

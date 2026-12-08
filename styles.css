@@ -1006,3 +1006,11 @@ min-height:110px !important;
   .hpv-b{max-width:96%}
 }
 @media print{.hpv-chat-fab,.hpv-chat{display:none!important}}
+
+/* ---- Edición de movimientos registrados ---- */
+.btn-edit-mov{background:rgba(255,183,3,.2);border:none;border-radius:8px;padding:0 .7rem;height:32px;cursor:pointer;color:#7a5a00;font-weight:800;font-size:.78rem;white-space:nowrap;font-family:inherit}
+.btn-edit-mov:hover,.btn-edit-mov:focus-visible{background:rgba(255,183,3,.38)}
+.mov-card.mov-editando{border:2px solid var(--dorado,#FFB703)!important;box-shadow:0 0 0 3px rgba(255,183,3,.2)}
+.mov-banner-edicion{background:rgba(255,183,3,.2);border:1.5px solid var(--dorado,#FFB703);color:#5c4a2a;border-radius:12px;padding:.7rem .9rem;margin:-.3rem 0 1rem;font-size:.92rem}
+.mov-banner-edicion small{display:block;margin-top:.2rem;font-size:.76rem;opacity:.85}
+.mov-form-editando{border:2px solid var(--dorado,#FFB703)!important;scroll-margin-top:90px}
