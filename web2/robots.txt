@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://rescatandosonrisa.javierrubiojj11.workers.dev/sitemap.xml
