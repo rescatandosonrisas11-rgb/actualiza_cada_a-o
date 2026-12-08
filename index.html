@@ -902,9 +902,11 @@
                   <option value="honorifico">🏅 Reconocimiento honorífico</option>
                 </select>
               </div>
-              <div>
-                <label style="font-weight:700;display:block;margin-bottom:.45rem;font-size:.9rem">Nombre del destinatario</label>
-                <input type="text" id="certNombre" placeholder="Ej: Javtefa Consulting" style="width:100%;padding:.85rem 1rem;border-radius:12px;border:1.5px solid #e0e0e0;font-size:.95rem;font-family:inherit">
+              <div class="ac-wrap">
+                <label style="font-weight:700;display:block;margin-bottom:.45rem;font-size:.9rem" for="certNombre">Nombre del destinatario</label>
+                <input type="text" id="certNombre" placeholder="Elige de la lista o escribe un nombre nuevo" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="certNombreLista" aria-expanded="false" style="width:100%;padding:.85rem 1rem;border-radius:12px;border:1.5px solid #e0e0e0;font-size:.95rem;font-family:inherit">
+                <div id="certNombreLista" class="ac-lista" role="listbox" style="display:none;max-height:280px;overflow-y:auto"></div>
+                <p id="certNombreHint" style="font-size:.74rem;color:var(--gris);margin:.35rem 0 0"></p>
               </div>
               <div>
                 <label style="font-weight:700;display:block;margin-bottom:.45rem;font-size:.9rem">Tipo / calidad</label>
@@ -915,12 +917,17 @@
                   <option>Familia que multiplica sonrisas</option>
                   <option>Alma generosa</option>
                 </select>
+                <p id="certTipoHint" style="font-size:.74rem;color:var(--gris);margin:.35rem 0 0"></p>
               </div>
             </div>
             <p style="text-align:center;font-size:.85rem;color:var(--gris);max-width:52ch;margin:0 auto 1rem">El <b>certificado</b> reconoce la colaboración concreta. El <b>honorífico</b> celebra el altruismo con un texto más profundo y una frase célebre — no reemplaza al certificado; lo complementa.</p>
             <div style="text-align:center;margin-bottom:.5rem">
               <button class="btn btn-primary" type="button" id="btnGenerarCert">✨ Generar documento</button>
             </div>
+            <p id="certHistEstado" role="status" aria-live="polite" style="text-align:center;font-size:.84rem;font-weight:700;color:var(--verde-osc);min-height:1.2em;margin:.2rem 0 .8rem"></p>
+
+            <!-- Historial local de certificados emitidos -->
+            <div id="certHistorial" style="max-width:900px;margin:0 auto 1.6rem"></div>
 
             <!-- Certificado / Honorífico visual -->
             <div id="certPreview" style="display:none">
@@ -941,7 +948,8 @@
                   <p class="cert-texto" id="certTextoOut">
                     Por su generosa colaboración y compromiso con llevar la alegría de la Navidad a los niños de las parroquias más lejanas y olvidadas. Su apoyo hizo posible que cientos de niños recibieran juguetes, caramelos y un momento de magia y esperanza.
                   </p>
-                  <div class="cert-fecha" id="certFechaOut">Quito, diciembre de 2025</div>
+                  <div class="cert-fecha" id="certFechaOut">Quito, diciembre de 2026</div>
+                  <div class="cert-codigo" id="certCodigoOut" style="font-size:.74rem;font-weight:800;letter-spacing:.08em;color:#6B6560;margin:-.3rem 0 .8rem"></div>
                   <div class="cert-frase" id="certFraseOut">«Compartir una sonrisa es una combinación de bondad y sabiduría.»</div>
                   <div class="cert-autor-frase" id="certAutorOut" style="display:none;font-size:.78rem;color:var(--gris);margin-top:-.35rem;margin-bottom:1rem"></div>
                   <div class="cert-firma">El equipo de Hermandad para la Vida<br>Campaña Navideña: Rescatando una Sonrisa</div>

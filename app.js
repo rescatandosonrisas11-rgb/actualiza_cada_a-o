@@ -985,23 +985,200 @@ function contenidoDocumento(docTipo, nombre, tipo, fecha) {
   };
 }
 
-document.getElementById('btnGenerarCert')?.addEventListener('click', () => {
-  const nombre = document.getElementById('certNombre')?.value.trim() || 'Nombre del destinatario';
-  const tipo = document.getElementById('certTipo')?.value || 'Auspiciante solidario';
-  const docTipo = document.getElementById('certDocTipo')?.value || 'certificado';
-  const anio = new Date().getFullYear();
-  const meses = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-  const fecha = `Quito, ${meses[new Date().getMonth()]} de ${anio}`;
-  const c = contenidoDocumento(docTipo, nombre, tipo, fecha);
+/* ============================================================
+   CERTIFICADOS · destinatarios (lista dinámica), código correlativo
+   e historial local de documentos emitidos
+   ============================================================ */
+const CERT_HIST_KEY = 'cert_historial_v1';
+const CERT_SEQ_KEY = 'cert_seq_v1';
+const CERT_MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const CERT_DOC_NOMBRE = { certificado: '📜 Certificado de Gratitud', honorifico: '🏅 Reconocimiento honorífico' };
+const CERT_NOMBRE_ANONIMO = 'Colaborador Anónimo';
+const CERT_HIST_VISIBLES = 8;
+let _certMostrarTodos = false;
+let _certTipoAutoPara = '';
+let _certRepintarLista = null;
 
-  document.getElementById('certNombreOut').textContent = nombre;
-  document.getElementById('certTipoOut').textContent = tipo;
-  document.getElementById('certFechaOut').textContent = fecha;
-  document.getElementById('certTituloOut').textContent = c.titulo;
-  document.getElementById('certOrnament').textContent = c.ornament;
-  document.getElementById('certOtorgaOut').textContent = c.otorga;
-  document.getElementById('certTextoOut').textContent = c.texto;
-  document.getElementById('certFraseOut').textContent = c.frase;
+const _cNorm = t => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const _cEsc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- Lista de posibles destinatarios (siempre calculada en vivo) ---------- */
+/** Aliados + donantes/proveedores de «Movimientos registrados» (sin vacíos ni duplicados) + «Colaborador Anónimo». */
+function listaDestinatariosCert() {
+  const out = [];
+  const add = (nombre, origen, desc) => {
+    nombre = String(nombre || '').replace(/\s+/g, ' ').trim();
+    if (!nombre) return;
+    const ex = out.find(o => mismoTercero(o.nombre, nombre));
+    if (ex) { ex.origenes.add(origen); if (!ex.desc && desc) ex.desc = desc; return; }
+    out.push({ nombre, origenes: new Set([origen]), desc: desc || '' });
+  };
+  try { aliadosSeguros().forEach(a => add(a.nombre, 'aliado', a.desc)); } catch (_) {}
+  try {
+    const movs = Array.isArray(movimientos) ? movimientos : [];
+    movs.filter(m => m && m.tipo === 'ingreso').forEach(m => add(m.tercero, 'donante'));
+    movs.filter(m => m && m.tipo !== 'ingreso').forEach(m => add(m.tercero, 'proveedor'));
+  } catch (_) {}
+  const rango = o => o.origenes.has('aliado') ? 0 : o.origenes.has('donante') ? 1 : 2;
+  out.sort((a, b) => rango(a) - rango(b) || a.nombre.localeCompare(b.nombre, 'es'));
+  // Opción explícita para quien prefiere no figurar con nombre
+  const ya = out.find(o => _cNorm(o.nombre) === _cNorm(CERT_NOMBRE_ANONIMO));
+  if (ya) { out.splice(out.indexOf(ya), 1); ya.origenes.add('anonimo'); out.push(ya); }
+  else out.push({ nombre: CERT_NOMBRE_ANONIMO, origenes: new Set(['anonimo']), desc: '' });
+  return out;
+}
+function _certEtiquetaOrigen(o) {
+  const p = [];
+  if (o.origenes.has('aliado')) p.push('🤝 Aliado');
+  if (o.origenes.has('donante')) p.push('💰 Donante');
+  if (!o.origenes.has('donante') && o.origenes.has('proveedor')) p.push('🏢 Proveedor');
+  if (o.origenes.has('anonimo') && !p.length) p.push('🕶️ Sin nombre público');
+  return p.join(' · ');
+}
+
+/* ---------- «Tipo / calidad» sugerido según quién es el destinatario ---------- */
+const _CERT_RE_EMPRESA = /(^|[^a-z0-9])(s\.?a\.?s?|cia\.?|ltda\.?|cxa|consulting|consultores|consultora|asociados|corp\.?|corporacion|fundacion|grupo|hotel|restaurante|almacen|importadora|comercial|distribuidora|constructora|farmacia|panaderia|ferreteria|imprenta|cooperativa)([^a-z0-9]|$)|&/;
+function certSugerirTipo(nombre) {
+  const n = _cNorm(nombre);
+  if (!n) return null;
+  if (/anonim/.test(n)) return { tipo: 'Alma generosa', motivo: 'colaborador anónimo' };
+  try {
+    if (Array.isArray(equipo) && equipo.some(e => e && mismoTercero(e.nombre, nombre))) return { tipo: 'Voluntario del corazón', motivo: 'integrante del equipo' };
+  } catch (_) {}
+  if (/(^|[^a-z0-9])(familia|flia)([^a-z0-9]|$)/.test(n)) return { tipo: 'Familia que multiplica sonrisas', motivo: 'familia' };
+  const info = listaDestinatariosCert().find(o => mismoTercero(o.nombre, nombre));
+  if (!info) return null;
+  const empresa = _CERT_RE_EMPRESA.test(n);
+  if (info.origenes.has('aliado')) {
+    return empresa || n.split(' ').length === 1
+      ? { tipo: 'Empresa amiga de la Navidad', motivo: 'aliado (empresa)' }
+      : { tipo: 'Auspiciante solidario', motivo: 'aliado' };
+  }
+  if (info.origenes.has('donante')) {
+    return empresa ? { tipo: 'Empresa amiga de la Navidad', motivo: 'donante (empresa)' } : { tipo: 'Alma generosa', motivo: 'donante' };
+  }
+  if (empresa) return { tipo: 'Empresa amiga de la Navidad', motivo: 'empresa registrada' };
+  return null;
+}
+/** Selecciona el «Tipo / calidad» sugerido (sigue siendo editable). Solo actúa cuando cambia el destinatario. */
+function certAplicarTipoAuto(nombre, forzar) {
+  const sel = document.getElementById('certTipo'), hint = document.getElementById('certTipoHint');
+  if (!sel) return;
+  const clave = _cNorm(nombre);
+  if (!forzar && clave === _certTipoAutoPara) return;
+  const s = certSugerirTipo(nombre);
+  _certTipoAutoPara = clave;
+  if (s && [...sel.options].some(o => o.value === s.tipo || o.text === s.tipo)) {
+    sel.value = s.tipo;
+    if (hint) hint.textContent = '✨ Sugerido automáticamente (' + s.motivo + '). Puedes cambiarlo.';
+  } else if (hint) hint.textContent = '';
+}
+
+/** Actualiza el contador de la lista y, si está abierta, la vuelve a dibujar. Se llama al entrar a la pestaña y al cambiar aliados o movimientos. */
+function actualizarListaCert() {
+  const hint = document.getElementById('certNombreHint');
+  try {
+    const l = listaDestinatariosCert();
+    const nAli = l.filter(o => o.origenes.has('aliado')).length;
+    const nOtros = l.filter(o => !o.origenes.has('aliado') && !o.origenes.has('anonimo') || (o.origenes.has('donante') && o.origenes.has('anonimo'))).length;
+    if (hint) hint.textContent = '📋 ' + l.length + ' nombres disponibles (' + nAli + ' aliados · ' + nOtros + ' donantes/proveedores). Elige uno o escribe un nombre nuevo.';
+    if (typeof _certRepintarLista === 'function') _certRepintarLista(true);
+  } catch (e) { if (hint) hint.textContent = 'Escribe el nombre del destinatario.'; }
+}
+
+/* ---------- Lista desplegable con buscador en «Nombre del destinatario» ---------- */
+(function initAutocompleteDestinatarioCert() {
+  const inp = document.getElementById('certNombre'), box = document.getElementById('certNombreLista');
+  if (!inp || !box) return;
+  let items = [], activo = -1;
+  const abierta = () => box.style.display !== 'none';
+  const cerrar = () => { box.style.display = 'none'; activo = -1; inp.setAttribute('aria-expanded', 'false'); };
+  const marcar = () => box.querySelectorAll('.ac-item').forEach((el, i) => { el.classList.toggle('on', i === activo); if (i === activo) el.scrollIntoView({ block: 'nearest' }); });
+  const elegir = it => {
+    if (!it) return;
+    inp.value = it.nombre;
+    certAplicarTipoAuto(it.nombre, true);
+    cerrar();
+  };
+  const pintar = (soloSiAbierta) => {
+    if (soloSiAbierta === true && !abierta()) return;
+    const q = _cNorm(inp.value);
+    const todos = listaDestinatariosCert();
+    items = todos.filter(t => !q || _cNorm(t.nombre).includes(q));
+    activo = -1;
+    if (!items.length) {
+      box.innerHTML = q ? '<div class="ac-vacio">➕ No está registrado: se usará como nombre nuevo <b>' + _cEsc(inp.value.trim()) + '</b></div>' : '';
+      box.style.display = q ? 'block' : 'none';
+      inp.setAttribute('aria-expanded', q ? 'true' : 'false');
+      return;
+    }
+    box.innerHTML = items.map((t, i) => '<div class="ac-item" role="option" data-i="' + i + '"><span class="ac-n">' + _cEsc(t.nombre) + '</span><span class="ac-m">' + _cEsc(_certEtiquetaOrigen(t)) + '</span></div>').join('');
+    box.style.display = 'block';
+    inp.setAttribute('aria-expanded', 'true');
+  };
+  _certRepintarLista = pintar;
+  inp.addEventListener('focus', () => pintar());
+  inp.addEventListener('click', () => { if (!abierta()) pintar(); });
+  inp.addEventListener('input', () => { _certTipoAutoPara = ''; pintar(); });
+  inp.addEventListener('keydown', e => {
+    if (!abierta()) { if (e.key === 'ArrowDown') { e.preventDefault(); pintar(); } return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) { activo = (activo + 1) % items.length; marcar(); } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { activo = (activo - 1 + items.length) % items.length; marcar(); } }
+    else if (e.key === 'Enter' && activo >= 0) { e.preventDefault(); elegir(items[activo]); }
+    else if (e.key === 'Escape') cerrar();
+  });
+  // mousedown (no click) para que el campo no pierda el foco antes de elegir
+  box.addEventListener('mousedown', e => { const el = e.target.closest('.ac-item'); if (!el) return; e.preventDefault(); elegir(items[+el.dataset.i]); });
+  inp.addEventListener('blur', () => {
+    setTimeout(cerrar, 120);
+    // Si escribió a mano un nombre ya conocido, también se sugiere su «Tipo / calidad»
+    if (inp.value.trim()) certAplicarTipoAuto(inp.value.trim());
+  });
+  // Al entrar a la pestaña «Certificados» la lista y el historial se refrescan
+  document.addEventListener('click', e => {
+    const t = e.target.closest ? e.target.closest('.admin-tab[data-tab="tab-certificados"]') : null;
+    if (!t) return;
+    setTimeout(() => { try { actualizarListaCert(); renderHistorialCert(); } catch (err) { console.warn('Certificados/refresco:', err); } }, 0);
+  });
+  setTimeout(() => { try { actualizarListaCert(); renderHistorialCert(); } catch (_) {} }, 0);
+})();
+
+/* ---------- Código correlativo + historial local ---------- */
+function certLeerHistorial() {
+  try { const h = JSON.parse(localStorage.getItem(CERT_HIST_KEY) || '[]'); return Array.isArray(h) ? h : []; } catch (_) { return []; }
+}
+function certGuardarHistorial(h) {
+  try { localStorage.setItem(CERT_HIST_KEY, JSON.stringify(h.slice(0, 500))); } catch (e) { console.warn('Certificados/historial:', e); }
+}
+/** HPV-AAAA-NNN: sigue la numeración más alta ya usada ese año (contador propio + historial), nunca repite. */
+function certSiguienteCodigo(anio) {
+  let seq = {};
+  try { seq = JSON.parse(localStorage.getItem(CERT_SEQ_KEY) || '{}') || {}; } catch (_) { seq = {}; }
+  const re = new RegExp('^HPV-' + anio + '-(\\d+)$');
+  const maxHist = certLeerHistorial().reduce((mx, e) => { const m = re.exec((e && e.codigo) || ''); return m ? Math.max(mx, +m[1]) : mx; }, 0);
+  const n = Math.max(+seq[anio] || 0, maxHist) + 1;
+  seq[anio] = n;
+  try { localStorage.setItem(CERT_SEQ_KEY, JSON.stringify(seq)); } catch (_) {}
+  return 'HPV-' + anio + '-' + String(n).padStart(3, '0');
+}
+function certISO(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function certFechaTxt(d) { return 'Quito, ' + d.getDate() + ' de ' + CERT_MESES[d.getMonth()] + ' de ' + d.getFullYear(); }
+function certFechaCorta(iso) { return String(iso || '').split('-').reverse().join('/'); }
+
+/** Dibuja un documento (nuevo o del historial) en la vista previa. */
+function certMostrar(e, scroll = true) {
+  const c = contenidoDocumento(e.docTipo, e.nombre, e.tipo, e.fechaTxt);
+  if (e.frase) { c.frase = e.frase; c.autor = e.autor || ''; }   // misma frase que cuando se emitió
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('certNombreOut', e.nombre);
+  set('certTipoOut', e.tipo);
+  set('certFechaOut', e.fechaTxt);
+  set('certCodigoOut', 'Código de verificación: ' + e.codigo);
+  set('certTituloOut', c.titulo);
+  set('certOrnament', c.ornament);
+  set('certOtorgaOut', c.otorga);
+  set('certTextoOut', c.texto);
+  set('certFraseOut', c.frase);
   const autorEl = document.getElementById('certAutorOut');
   if (autorEl) {
     if (c.autor) { autorEl.textContent = c.autor; autorEl.style.display = 'block'; }
@@ -1009,19 +1186,95 @@ document.getElementById('btnGenerarCert')?.addEventListener('click', () => {
   }
   const box = document.getElementById('certificadoPrint');
   if (box) {
-    box.dataset.doc = docTipo;
-    box.classList.toggle('honorifico', docTipo === 'honorifico');
+    box.dataset.doc = e.docTipo;
+    box.dataset.codigo = e.codigo;
+    box.classList.toggle('honorifico', e.docTipo === 'honorifico');
     box.style.borderColor = '';
   }
+  const anio = String(e.fechaISO || '').slice(0, 4) || new Date().getFullYear();
   const sealTxt = document.getElementById('certSealTxt');
-  if (sealTxt) sealTxt.innerHTML = docTipo === 'honorifico' ? 'HONOR<br>' + anio : anio + '<br>RSV';
-
+  if (sealTxt) sealTxt.innerHTML = e.docTipo === 'honorifico' ? 'HONOR<br>' + anio : anio + '<br>RSV';
+  // El formulario queda igual al documento que se está viendo
+  const f = (id, v) => { const el = document.getElementById(id); if (el && [...(el.options || [{ value: v, text: v }])].some(o => o.value === v || o.text === v)) el.value = v; };
+  const inpN = document.getElementById('certNombre'); if (inpN) inpN.value = e.nombre;
+  f('certDocTipo', e.docTipo); f('certTipo', e.tipo);
+  _certTipoAutoPara = _cNorm(e.nombre);
   const prev = document.getElementById('certPreview');
   if (prev) {
     prev.style.display = 'block';
-    prev.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (scroll) prev.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
   setTimeout(actualizarHintCert, 50);
+}
+
+function renderHistorialCert() {
+  const cont = document.getElementById('certHistorial');
+  if (!cont) return;
+  const hist = certLeerHistorial();
+  if (!hist.length) {
+    cont.innerHTML = '<p style="text-align:center;font-size:.85rem;color:var(--gris);margin:0">🗂️ Aún no has emitido documentos. Los que generes aparecerán aquí con su código.</p>';
+    return;
+  }
+  const visibles = _certMostrarTodos ? hist : hist.slice(0, CERT_HIST_VISIBLES);
+  const th = 'text-align:left;padding:.5rem .6rem;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);border-bottom:1.5px solid rgba(45,42,38,.1)';
+  const td = 'padding:.55rem .6rem;font-size:.86rem;border-bottom:1px solid rgba(45,42,38,.07);vertical-align:middle';
+  cont.innerHTML =
+    '<div style="background:#fff;border:1px solid rgba(45,42,38,.1);border-radius:14px;padding:1rem 1.1rem">' +
+      '<h4 style="margin:0 0 .15rem;font-size:1rem">🗂️ Certificados emitidos recientemente <span style="font-weight:600;font-size:.8rem;color:var(--gris)">(' + hist.length + ' en total)</span></h4>' +
+      '<p style="margin:0 0 .7rem;font-size:.78rem;color:var(--gris)">Se guardan solo en este navegador. «Ver» muestra el documento igual que se emitió; «PDF» lo descarga.</p>' +
+      '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:560px"><thead><tr>' +
+        '<th style="' + th + '">Destinatario</th><th style="' + th + '">Documento</th><th style="' + th + '">Código</th><th style="' + th + '">Fecha</th><th style="' + th + '"></th>' +
+      '</tr></thead><tbody>' +
+      visibles.map(e => '<tr>' +
+        '<td style="' + td + ';font-weight:700">' + _cEsc(e.nombre) + '<div style="font-weight:600;font-size:.74rem;color:var(--gris)">' + _cEsc(e.tipo) + '</div></td>' +
+        '<td style="' + td + '">' + _cEsc(CERT_DOC_NOMBRE[e.docTipo] || e.docTipo) + '</td>' +
+        '<td style="' + td + ';font-family:ui-monospace,Consolas,monospace;font-weight:800;color:var(--verde-osc);white-space:nowrap">' + _cEsc(e.codigo) + '</td>' +
+        '<td style="' + td + ';white-space:nowrap">' + _cEsc(certFechaCorta(e.fechaISO)) + '</td>' +
+        '<td style="' + td + ';white-space:nowrap;text-align:right">' +
+          '<button type="button" class="btn btn-ghost" data-cert-ver="' + _cEsc(e.codigo) + '" style="padding:.35rem .6rem;font-size:.78rem">👁️ Ver</button> ' +
+          '<button type="button" class="btn btn-dorado" data-cert-pdf="' + _cEsc(e.codigo) + '" style="padding:.35rem .6rem;font-size:.78rem">📄 PDF</button>' +
+        '</td></tr>').join('') +
+      '</tbody></table></div>' +
+      (hist.length > CERT_HIST_VISIBLES ? '<div style="text-align:center;margin-top:.6rem"><button type="button" class="btn btn-ghost" data-cert-todos style="font-size:.8rem">' + (_certMostrarTodos ? 'Mostrar solo los recientes' : 'Ver todos (' + hist.length + ')') + '</button></div>' : '') +
+    '</div>';
+}
+document.getElementById('certHistorial')?.addEventListener('click', ev => {
+  const b = ev.target.closest ? ev.target.closest('button') : null;
+  if (!b) return;
+  if (b.hasAttribute('data-cert-todos')) { _certMostrarTodos = !_certMostrarTodos; renderHistorialCert(); return; }
+  const codigo = b.getAttribute('data-cert-ver') || b.getAttribute('data-cert-pdf');
+  if (!codigo) return;
+  const e = certLeerHistorial().find(x => x.codigo === codigo);
+  if (!e) { alert('No encontré ese documento en el historial.'); return; }
+  if (b.hasAttribute('data-cert-pdf')) { certMostrar(e, false); generarCertificadoPDF(true); }
+  else certMostrar(e, true);
+});
+
+document.getElementById('btnGenerarCert')?.addEventListener('click', () => {
+  const inpN = document.getElementById('certNombre');
+  const nombre = (inpN?.value || '').replace(/\s+/g, ' ').trim();
+  if (!nombre) { alert('Escribe o elige el nombre del destinatario.'); inpN?.focus(); return; }
+  const tipo = document.getElementById('certTipo')?.value || 'Auspiciante solidario';
+  const docTipo = document.getElementById('certDocTipo')?.value || 'certificado';
+  const hoy = new Date();
+  const iso = certISO(hoy);
+  const hist = certLeerHistorial();
+  // Mismo destinatario, documento y calidad el mismo día = el mismo documento: se reutiliza el código (no se gasta uno nuevo)
+  let e = hist.find(x => x.docTipo === docTipo && x.tipo === tipo && x.fechaISO === iso && _cNorm(x.nombre) === _cNorm(nombre));
+  const reutilizado = !!e;
+  if (!e) {
+    e = { codigo: certSiguienteCodigo(hoy.getFullYear()), nombre, tipo, docTipo, fechaISO: iso, fechaTxt: certFechaTxt(hoy), emitidoEn: Date.now() };
+    const c = contenidoDocumento(docTipo, nombre, tipo, e.fechaTxt);
+    e.frase = c.frase; e.autor = c.autor || '';
+    hist.unshift(e);
+    certGuardarHistorial(hist);
+  }
+  certMostrar(e, true);
+  renderHistorialCert();
+  const st = document.getElementById('certHistEstado');
+  if (st) st.textContent = reutilizado
+    ? 'ℹ️ Ya emitiste hoy este mismo documento: se muestra con su código ' + e.codigo + '.'
+    : '✅ Documento emitido con el código ' + e.codigo + ' (' + e.fechaTxt.replace('Quito, ', '') + ').';
 });
 
 /* Imprimir certificado en ventana limpia (evita 16 hojas en blanco) */
@@ -1093,6 +1346,7 @@ function datosCertificado() {
     tipo: document.getElementById('certTipoOut')?.textContent || '',
     fecha: document.getElementById('certFechaOut')?.textContent || '',
     titulo: document.getElementById('certTituloOut')?.textContent || 'Certificado de Gratitud',
+    codigo: document.getElementById('certificadoPrint')?.dataset?.codigo || '',
     otorga: document.getElementById('certOtorgaOut')?.textContent || '',
     texto: document.getElementById('certTextoOut')?.textContent || '',
     frase: document.getElementById('certFraseOut')?.textContent || '',
@@ -1114,7 +1368,7 @@ En calidad de: ${d.tipo}
 
 ${d.texto}
 
-${d.fecha}
+${d.fecha}${d.codigo ? '\nCódigo de verificación: ' + d.codigo : ''}
 
 ${d.frase}
 ${d.autor ? d.autor + '\n' : ''}
@@ -1975,7 +2229,7 @@ function generarCertificadoPDF(autoDownload = true) {
     return null;
   }
   const data = datosCertificado();
-  const { nombre, tipo, fecha, titulo, otorga, texto, frase, autor, doc } = data;
+  const { nombre, tipo, fecha, titulo, otorga, texto, frase, autor, doc, codigo } = data;
   if (!nombre || nombre === '—') {
     alert('Primero genera el documento.');
     return null;
@@ -2198,9 +2452,17 @@ function generarCertificadoPDF(autoDownload = true) {
   d.setFontSize(11.5);
   d.text(CAMPANA, cx, y, { align: 'center' });
 
+  // Código único de verificación (pie del documento)
+  if (codigo) {
+    d.setFont('helvetica', 'bold');
+    d.setFontSize(9.5);
+    d.setTextColor(...goldDk);
+    d.text('Código de verificación: ' + codigo, cx, H - 44, { align: 'center' });
+  }
+
   const safeName = nombre.replace(/[^\w\sáéíóúñÁÉÍÓÚÑ-]/g, '').trim().replace(/\s+/g, '_') || 'documento';
   const prefix = isHonor ? 'Reconocimiento_Honorifico' : 'Certificado';
-  const filename = `${prefix}_${safeName}_${new Date().getFullYear()}.pdf`;
+  const filename = `${prefix}_${safeName}_${codigo || new Date().getFullYear()}.pdf`;
   if (autoDownload) d.save(filename);
   return { doc: d, filename };
 }
@@ -2455,6 +2717,7 @@ $('btnAddEquipo')?.addEventListener('click', () => {
 
 function renderMovimientos() {
   renderSelectorInforme();
+  try { if (typeof actualizarListaCert === 'function') actualizarListaCert(); } catch (_) {}   // lista de destinatarios de Certificados
   const cont = $('listaMovimientos');
   if (!cont) return;
   const ft = $('filtroTipo')?.value, fr = $('filtroResp')?.value;
@@ -5187,6 +5450,7 @@ function renderAliadosPublicos() {
 }
 function renderAliadosAdmin() {
   renderSelectorInforme();
+  try { if (typeof actualizarListaCert === 'function') actualizarListaCert(); } catch (_) {}   // lista de destinatarios de Certificados
   const cont = document.getElementById('listaAliadosAdmin');
   if (!cont) return;
   const list = loadAliados();
