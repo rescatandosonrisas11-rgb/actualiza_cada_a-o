@@ -936,13 +936,14 @@ min-height:110px !important;
    CHATBOT NAVIDEÑO · «¿Cómo ayudar? Asistente en vivo»
    (z-index 75/76: sobre WhatsApp y reproductor (70), bajo todos los modales (100+))
    ============================================================ */
-.hpv-chat-fab{position:fixed;right:24px;bottom:94px;z-index:75;display:inline-flex;align-items:center;gap:.6rem;max-width:calc(100vw - 48px);padding:.6rem 1.15rem .6rem .8rem;border:2px solid var(--dorado-cl,#FFD166);border-radius:999px;background:linear-gradient(135deg,var(--rojo,#E63946),var(--rojo-osc,#C1121F));color:#fff;font:inherit;text-align:left;cursor:pointer;box-shadow:0 14px 28px -10px rgba(193,18,31,.75);transition:transform .2s,box-shadow .2s}
+.hpv-chat-fab{position:fixed;right:24px;bottom:94px;z-index:75;display:inline-flex;align-items:center;gap:.55rem;max-width:calc(100vw - 48px);padding:.3rem 1.1rem .3rem .3rem;border:2px solid var(--dorado-cl,#FFD166);border-radius:999px;background:linear-gradient(135deg,var(--rojo,#E63946),var(--rojo-osc,#C1121F));color:#fff;font:inherit;text-align:left;cursor:pointer;box-shadow:0 14px 28px -10px rgba(193,18,31,.75);transition:transform .2s,box-shadow .2s}
 .hpv-chat-fab:hover{transform:translateY(-3px);box-shadow:0 18px 32px -10px rgba(193,18,31,.85)}
 .hpv-chat-fab:focus-visible,.hpv-chat button:focus-visible,.hpv-chat input:focus-visible{outline:3px solid var(--dorado,#FFB703);outline-offset:2px}
 .hpv-chat-fab.hpv-oculto{display:none}
 .hpv-fab-ico{font-size:1.5rem;line-height:1;flex:none}
+.hpv-fab-santa{width:46px;height:46px;flex:none;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 .hpv-fab-txt{display:flex;flex-direction:column;line-height:1.15;min-width:0}
-.hpv-fab-txt b{font-size:.95rem;font-weight:800}
+.hpv-fab-txt b{font-size:1rem;font-weight:800;white-space:nowrap}
 .hpv-fab-txt small{font-size:.7rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dorado-cl,#FFD166)}
 .hpv-fab-dot{position:absolute;top:-3px;right:-3px;width:14px;height:14px;border-radius:50%;background:#4ADE80;border:2px solid #fff;animation:hpvLatido 1.8s ease-in-out infinite}
 @keyframes hpvLatido{0%,100%{box-shadow:0 0 0 0 rgba(74,222,128,.6)}50%{box-shadow:0 0 0 8px rgba(74,222,128,0)}}
@@ -987,7 +988,7 @@ min-height:110px !important;
 .hpv-chk input{margin-top:.15rem;flex:none}
 .hpv-chk a,.hpv-chat-nota a{color:var(--rojo,#E63946);font-weight:800}
 .hpv-err{min-height:0;font-size:.76rem;font-weight:700;color:var(--rojo,#E63946)}
-.hpv-chat-faq{flex:none;display:flex;flex-wrap:nowrap;gap:.35rem;overflow-x:auto;overflow-y:hidden;padding:.5rem .7rem .55rem;border-top:1px solid rgba(45,42,38,.08);background:var(--crema,#FFF9F0);scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+.hpv-chat-faq{flex:none;display:flex;flex-wrap:wrap;gap:.4rem;overflow:visible;padding:.5rem .7rem .55rem;border-top:1px solid rgba(45,42,38,.08);background:var(--crema,#FFF9F0)}
 .hpv-chip{font:inherit;font-size:.75rem;font-weight:800;padding:.35rem .65rem;border-radius:999px;border:1.5px solid rgba(230,57,70,.35);background:#fff;color:var(--rojo-osc,#C1121F);cursor:pointer;white-space:nowrap}
 .hpv-chip:hover{background:var(--rojo,#E63946);border-color:var(--rojo,#E63946);color:#fff}
 .hpv-chat-form{flex:none;display:flex;gap:.5rem;padding:.6rem .7rem .4rem;background:#fff}
@@ -998,8 +999,9 @@ min-height:110px !important;
 .hpv-chat-nota{flex:none;margin:0;padding:0 .9rem .6rem;font-size:.68rem;color:var(--gris,#6B6560);text-align:center;background:#fff}
 
 @media (max-width:520px){
-  .hpv-chat-fab{right:16px;bottom:92px;padding:.5rem .95rem .5rem .7rem}
-  .hpv-fab-txt b{font-size:.88rem}
+  .hpv-chat-fab{right:16px;bottom:92px;padding:.28rem .95rem .28rem .28rem}
+  .hpv-fab-santa{width:42px;height:42px}
+  .hpv-fab-txt b{font-size:.92rem}
   .hpv-chat{right:8px;left:8px;bottom:84px;width:auto;height:calc(100vh - 210px);height:calc(100dvh - 210px);min-height:340px;border-radius:20px}
   .hpv-b{max-width:96%}
 }

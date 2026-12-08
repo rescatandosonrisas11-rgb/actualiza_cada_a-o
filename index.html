@@ -3,24 +3,37 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hermandad para la Vida — Campaña Navideña: Rescatando una Sonrisa</title>
-<meta property="og:title" content="Auspicia la Navidad 2026 — Hermandad para la Vida">
-<meta property="og:description" content="Más de 10 años llevando juguetes y alegría a las parroquias más alejadas de Quito. Conoce los paquetes de auspicio.">
+<title>Hermandad para la Vida | Campaña Navideña Solidaria en Quito, Ecuador</title>
+<meta name="description" content="Hermandad para la Vida: iniciativa ciudadana solidaria en Quito, Ecuador. Más de 10 años llevando juguetes y alegría navideña a las parroquias más alejadas. Campaña: Rescatando una Sonrisa.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://rescatandosonrisa.javierrubiojj11.workers.dev/">
+
+<!-- Open Graph (WhatsApp, Facebook, LinkedIn) -->
+<meta property="og:title" content="Hermandad para la Vida | Campaña Navideña Solidaria en Quito, Ecuador">
+<meta property="og:description" content="Más de 10 años llevando juguetes y alegría navideña a las parroquias más alejadas de Quito. Conoce la campaña Rescatando una Sonrisa y los paquetes de auspicio.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Hermandad para la Vida">
 <meta property="og:url" content="https://rescatandosonrisa.javierrubiojj11.workers.dev/">
 <meta property="og:locale" content="es_EC">
-<meta name="description" content="Hermandad para la Vida: iniciativa ciudadana solidaria e independiente. Más de 10 años llevando la Navidad a las parroquias más olvidadas de Quito y su provincia. Campaña Navideña: Rescatando una Sonrisa.">
-<link rel="canonical" href="https://rescatandosonrisa.javierrubiojj11.workers.dev/">
+<meta property="og:image" content="https://rescatandosonrisa.javierrubiojj11.workers.dev/img/regalo-navidad.png">
+<meta property="og:image:alt" content="Hermandad para la Vida: Campaña Navideña Rescatando una Sonrisa">
+
+<!-- Twitter Card -->
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Hermandad para la Vida | Campaña Navideña Solidaria en Quito, Ecuador">
+<meta name="twitter:description" content="Más de 10 años llevando juguetes y alegría navideña a las parroquias más alejadas de Quito. Conoce la campaña Rescatando una Sonrisa.">
+<meta name="twitter:image" content="https://rescatandosonrisa.javierrubiojj11.workers.dev/img/regalo-navidad.png">
+<meta name="twitter:image:alt" content="Hermandad para la Vida: Campaña Navideña Rescatando una Sonrisa">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "Organization",
+  "@type": "NGO",
   "name": "Hermandad para la Vida",
   "alternateName": "Campaña Navideña: Rescatando una Sonrisa",
   "url": "https://rescatandosonrisa.javierrubiojj11.workers.dev/",
   "slogan": "Campaña Navideña: Rescatando una Sonrisa",
-  "description": "Iniciativa ciudadana solidaria e independiente con sede en Quito, Ecuador. Lleva la Navidad a las parroquias más alejadas de Quito y su provincia. No tiene relación ni afiliación con fundaciones u organizaciones que usen denominaciones similares.",
+  "description": "Campaña navideña solidaria en Quito, Ecuador: iniciativa ciudadana e independiente que lleva juguetes y alegría a las parroquias más alejadas de Quito y su provincia. No tiene relación ni afiliación con fundaciones u organizaciones que usen denominaciones similares.",
+  "logo": "https://rescatandosonrisa.javierrubiojj11.workers.dev/img/regalo-navidad.png",
   "email": "rescatandosonrisas11@gmail.com",
   "telephone": "+593990556585",
   "areaServed": "Quito, Ecuador",
@@ -75,7 +88,7 @@
       <h1 class="reveal">Llevamos la Navidad a los rincones donde <em>nadie más llega</em></h1>
       <p class="lead reveal">Empezamos siendo familia. Luego se sumaron los amigos. Hoy somos <strong>Hermandad para la Vida</strong>, un grupo de gente que cada diciembre carga los juguetes en el carro y se va para donde las luces de la ciudad no llegan. Allá nos esperan los niños de las parroquias más olvidadas: con una funda de caramelos, una mañana de juegos y un juguete en la mano, les devolvemos un pedacito de lo que la vida les ha quitado.</p>
       <div class="hero-acciones reveal">
-        <a href="#colaborar" class="btn btn-primary">Quiero colaborar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a href="#colaborar" class="btn btn-primary" id="btnHeroColaborar">Quiero colaborar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         <a href="#auspicia" class="btn btn-dorado">Auspiciar la Navidad 2026</a>
         <a href="#transparencia" class="btn btn-ghost">Ver destino de tu aporte</a>
       </div>
@@ -1443,18 +1456,30 @@
 </div>
 
 <!-- ============================================================
-     CHATBOT NAVIDEÑO · «¿Cómo ayudar? Asistente en vivo» (respuestas inmediatas)
+     CHATBOT NAVIDEÑO · «¿Hablamos?» (botón con Papá Noel)
      ============================================================ -->
-<button type="button" class="hpv-chat-fab" id="hpvChatFab" aria-label="Abrir asistente en vivo: ¿Cómo ayudar?" aria-expanded="false" aria-controls="hpvChat">
-  <span class="hpv-fab-ico" aria-hidden="true">💬</span>
-  <span class="hpv-fab-txt"><b>¿Cómo ayudar?</b><small>Asistente en vivo</small></span>
+<button type="button" class="hpv-chat-fab" id="hpvChatFab" aria-label="Abrir el chat navideño: ¿Hablamos?" aria-expanded="false" aria-controls="hpvChat">
+  <svg class="hpv-fab-santa" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+    <circle cx="32" cy="32" r="31" fill="#fff"/>
+    <ellipse cx="32" cy="37" rx="14" ry="12" fill="#FFD7B5"/>
+    <path d="M17 37C16 52 24 60 32 60C40 60 48 52 47 37C44 44 38 45 32 45C26 45 20 44 17 37Z" fill="#fff" stroke="#D9DEE5" stroke-width="1"/>
+    <path d="M32 43C28 40 22 42 23 46C25 48 30 46 32 44C34 46 39 48 41 46C42 42 36 40 32 43Z" fill="#fff" stroke="#D9DEE5" stroke-width="1"/>
+    <circle cx="32" cy="40" r="2.6" fill="#F4A38C"/>
+    <circle cx="23" cy="41" r="2.6" fill="#FF8F8F" opacity=".6"/><circle cx="41" cy="41" r="2.6" fill="#FF8F8F" opacity=".6"/>
+    <path d="M24 38Q27 34.5 30 38M34 38Q37 34.5 40 38" fill="none" stroke="#3B2A20" stroke-width="2" stroke-linecap="round"/>
+    <path d="M28 49Q32 55 36 49Z" fill="#B5121B"/>
+    <path d="M15 27C15 14 25 7 35 7C42 7 47 11 49 17L49 27Z" fill="#E63946"/>
+    <rect x="13" y="24" width="38" height="8" rx="4" fill="#fff" stroke="#D9DEE5" stroke-width="1"/>
+    <circle cx="51" cy="15" r="5" fill="#fff" stroke="#D9DEE5" stroke-width="1"/>
+  </svg>
+  <span class="hpv-fab-txt"><b>🎅 ¿Hablamos?</b></span>
   <span class="hpv-fab-dot" aria-hidden="true"></span>
 </button>
-<section class="hpv-chat" id="hpvChat" role="dialog" aria-label="Asistente navideño de Hermandad para la Vida" hidden>
+<section class="hpv-chat" id="hpvChat" role="dialog" aria-label="Chat navideño de Hermandad para la Vida" hidden>
   <header class="hpv-chat-head">
     <span class="hpv-chat-av" aria-hidden="true">🎄</span>
-    <div class="hpv-chat-tit"><b>Asistente navideño</b><small>Hermandad para la Vida · responde al instante</small></div>
-    <button type="button" class="hpv-chat-x" id="hpvChatX" aria-label="Cerrar asistente">×</button>
+    <div class="hpv-chat-tit"><b>Chat navideño</b><small>Equipo Hermandad para la Vida · ¡Feliz Navidad! 🎄</small></div>
+    <button type="button" class="hpv-chat-x" id="hpvChatX" aria-label="Cerrar chat">×</button>
   </header>
   <div class="hpv-chat-body" id="hpvChatBody" role="log" aria-live="polite"></div>
   <div class="hpv-chat-faq" id="hpvChatFaq" aria-label="Preguntas frecuentes"></div>

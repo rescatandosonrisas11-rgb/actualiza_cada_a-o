@@ -5981,7 +5981,7 @@ const KPI = (() => {
 
 
 /* ============================================================
-   CHATBOT NAVIDEÑO · «¿Cómo ayudar? Asistente en vivo»
+   CHATBOT NAVIDEÑO · «¿Hablamos?»
    · Respuestas INMEDIATAS: base de conocimiento local (sin IA externa y sin esperar al servidor).
    · Solo si la persona deja sus datos (y acepta la política de privacidad) se envían EN SEGUNDO PLANO
      a Publicador-Nube.gs con la acción pública "contacto" (canal "chatbot"): se guarda en
@@ -6034,7 +6034,7 @@ const KPI = (() => {
       acts: [A('q', '💳 Cuentas para aportar', 'cuentas', 'hpv-act-oro'), A('q', '🧸 Juguetes', 'juguetes'), A('q', '🤲 Voluntariado', 'voluntario'), A('q', '🏢 Auspiciar', 'auspicio')]
     },
     cuentas: {
-      q: '¿A qué cuentas puedo aportar?', chip: '💳 Cuentas para aportar',
+      q: '¿A qué cuentas puedo aportar?', chip: '💳 Aportar con dinero',
       kw: ['cuenta', 'transfer', 'deposit', 'donar dinero', 'dinero', 'aport', 'econom', 'banco', 'pichincha', 'guayaquil', 'pagar', 'dolar', 'efectivo'],
       p: ['💳 Si deseas colaborar con un aporte económico, estas son las cuentas a las que puedes transferir:'],
       cuentas: true,
@@ -6042,7 +6042,7 @@ const KPI = (() => {
       acts: [A('lead', '✍️ Dejar mis datos', '', 'hpv-act-oro'), A('copiar-todo', '📋 Copiar mensaje completo', '', 'hpv-act-lite'), A('q', '¿A dónde va mi aporte?', 'transparencia', 'hpv-act-lite')]
     },
     auspicio: {
-      q: '¿Cómo puede auspiciar mi empresa?', chip: '🏢 Auspiciar',
+      q: '¿Cómo puede auspiciar mi empresa?', chip: '🎁 Auspiciar',
       kw: ['auspic', 'empresa', 'marca', 'logo', 'patrocin', 'paquete', 'negocio', 'propuesta', 'sponsor', 'corporativ'],
       p: ['Auspiciar es **sumar tu nombre a una tradición de más de 10 años** 🎄. No hay tarifas fijas: conversamos según lo que puedas aportar.',
         'Al sumarte recibes: certificado digital de gratitud, mención en la web y redes, y el informe de campaña al finalizar (en enero).'],
@@ -6063,7 +6063,7 @@ const KPI = (() => {
       acts: [W('💬 Coordinar por WhatsApp', 'Hola, quiero donar juguetes / fundas de caramelos para la campaña navideña de Hermandad para la Vida. ¿Cómo coordinamos la entrega?'), A('lead', '✍️ Que me contacten')]
     },
     voluntario: {
-      q: 'Quiero ser voluntario', chip: '🤲 Ser voluntario',
+      q: 'Quiero ser voluntario', chip: '🤝 Ser voluntario',
       kw: ['voluntari', 'mi tiempo', 'tiempo', 'manos', 'acompan', 'unirme', 'unirse'],
       p: ['¡Siempre necesitamos más brazos y corazones dispuestos! 🤲 Si quieres venir con nosotros el día de la entrega, cuéntanos y te explicamos cómo sumarte.',
         'Somos un grupo 100% voluntario y nos organizamos por WhatsApp.'],
@@ -6129,23 +6129,24 @@ const KPI = (() => {
     saludo: {
       q: 'Hola', chip: '',
       kw: ['hola', 'buenas', 'buenos dias', 'buen dia', 'saludos', 'hey', 'que tal'],
-      p: ['¡Hola! 🎄 Qué alegría tenerte por aquí. Soy el asistente automático de Hermandad para la Vida.', '¿Cómo te gustaría ayudar esta Navidad?'],
-      acts: [A('q', '💳 Aportar', 'cuentas', 'hpv-act-oro'), A('q', '🧸 Juguetes', 'juguetes'), A('q', '🤲 Voluntariado', 'voluntario'), A('q', '🏢 Auspiciar', 'auspicio')]
+      p: ['¡Hola! 🎄 Qué alegría tenerte por aquí. Somos el equipo de Hermandad para la Vida.', '¿De qué manera te gustaría sumarte esta Navidad?'],
+      acts: [A('q', '💳 Aportar con dinero', 'cuentas', 'hpv-act-oro'), A('q', '🤝 Ser voluntario', 'voluntario'), A('q', '🎁 Auspiciar', 'auspicio'), A('q', '🧸 Donar juguetes', 'juguetes')]
     },
     gracias: {
       q: 'Gracias', chip: '',
       kw: ['gracias', 'muy amable', 'genial', 'excelente', 'perfecto'],
-      p: ['¡A ti! 💛 Gracias por pensar en los niños de las parroquias más olvidadas. Si necesitas algo más, aquí estoy.'],
+      p: ['¡A ti! 💛 Gracias por pensar en los niños de las parroquias más olvidadas. Si necesitas algo más, aquí estamos para ti.'],
       acts: [A('q', '¿Cómo ayudar?', 'ayuda', 'hpv-act-lite'), W('💬 Hablar con el equipo')]
     },
     fallback: {
       q: '', chip: '', kw: [],
-      p: ['Mmm, no estoy seguro de haberte entendido 🙈. Soy un asistente automático y puedo orientarte sobre cómo ayudar, las cuentas para aportar, juguetes, voluntariado, auspicio y transparencia.',
-        'Elige una opción o habla directamente con el equipo:'],
+      p: ['Gracias por escribirnos 💛 Queremos responderte bien y no logramos entender del todo tu mensaje. Con gusto te contamos cómo aportar, donar juguetes, ser voluntario, auspiciar o a dónde va tu ayuda.',
+        'Elige una opción o escríbenos directamente por WhatsApp:'],
       acts: [A('q', '¿Cómo ayudar?', 'ayuda', 'hpv-act-oro'), A('q', '💳 Cuentas', 'cuentas'), W('💬 Escribir por WhatsApp'), A('lead', '✍️ Que me contacten')]
     }
   };
-  const CHIPS = ['ayuda', 'cuentas', 'juguetes', 'voluntario', 'auspicio', 'transparencia', 'cuando', 'contacto'];
+  /* Opciones rápidas, en este orden exacto ("Donar juguetes" siempre al final) */
+  const CHIPS = ['cuentas', 'voluntario', 'auspicio', 'juguetes'];
 
   /* ---------- Utilidades de DOM (todo con textContent: nada del usuario entra como HTML) ---------- */
   function el(tag, cls, texto) {
@@ -6259,9 +6260,8 @@ const KPI = (() => {
   }
   function bienvenida() {
     const b = msgBot();
-    agregarParrafo(b, '¡Hola! 🎄 Soy el **asistente navideño automático** de Hermandad para la Vida y respondo al instante.');
-    agregarParrafo(b, 'Cuéntame: ¿cómo te gustaría ayudar esta Navidad?');
-    b.appendChild(acciones([A('q', '💳 Aportar con dinero', 'cuentas', 'hpv-act-oro'), A('q', '🧸 Donar juguetes', 'juguetes'), A('q', '🤲 Ser voluntario', 'voluntario'), A('q', '🏢 Auspiciar', 'auspicio')]));
+    agregarParrafo(b, '¡Hola! Qué alegría tenerte por aquí 🎄 Somos el equipo de Hermandad para la Vida. Cada diciembre llevamos juguetes, caramelos y una mañana llena de sonrisas a los niños de las parroquias más alejadas. Cuéntanos, ¿de qué manera te gustaría sumarte esta Navidad?');
+    b.appendChild(acciones([A('q', '💳 Aportar con dinero', 'cuentas', 'hpv-act-oro'), A('q', '🤝 Ser voluntario', 'voluntario'), A('q', '🎁 Auspiciar', 'auspicio'), A('q', '🧸 Donar juguetes', 'juguetes')]));
     bajar();
   }
 
@@ -6303,7 +6303,7 @@ const KPI = (() => {
       enviarLead({
         nombre, email, telefono, ciudad: '',
         motivo: 'Chatbot — ' + (interes || '¿Cómo ayudar?'),
-        mensaje: (interes ? 'Quiero ayudar con: ' + interes + '.' : 'Quiero ayudar.') + ' (Mensaje enviado desde el asistente en vivo de la web.)' + (ultimaPregunta ? '\nÚltima pregunta en el chat: ' + ultimaPregunta : ''),
+        mensaje: (interes ? 'Quiero ayudar con: ' + interes + '.' : 'Quiero ayudar.') + ' (Mensaje enviado desde el chat de la web.)' + (ultimaPregunta ? '\nÚltima pregunta en el chat: ' + ultimaPregunta : ''),
         aparecer: f.elements.aparecer.checked ? 'si' : 'anonimo'
       }, f);
     });
@@ -6330,7 +6330,7 @@ const KPI = (() => {
       const r = String((j && j.respuesta) || '');
       if (j && r === 'Enviada') { leadEnviado = true; setSistema(sis, '✅ Te enviamos este mensaje a ' + data.email + ' (si no lo ves, revisa spam). También avisamos al equipo.'); }
       else if (j && r.indexOf('Omitida') === 0) { leadEnviado = true; setSistema(sis, '✅ Recibimos tus datos. Ya te habíamos escrito hace poco: revisa tu bandeja (o spam).'); }
-      else if (j) { leadEnviado = true; setSistema(sis, '✅ Recibimos tus datos, pero no pudimos enviar el correo automático. Aquí tienes la información; te escribiremos pronto.', true); }
+      else if (j) { leadEnviado = true; setSistema(sis, '✅ Recibimos tus datos, pero no pudimos enviarte el correo todavía. Aquí tienes la información; te escribiremos pronto.', true); }
       else {
         setSistema(sis, 'No pudimos enviar tus datos desde aquí (sin conexión con el servidor). No los pierdas: mándalos por WhatsApp con un toque.', true);
         const b3 = msgBot();
@@ -6359,6 +6359,9 @@ const KPI = (() => {
 
   /* ---------- Eventos ---------- */
   fab.addEventListener('click', abrir);
+  /* Botón «Quiero colaborar →» de la portada: mantiene el desplazamiento a #colaborar y, además, abre el chat para dar la bienvenida */
+  const btnHeroColaborar = document.getElementById('btnHeroColaborar');
+  if (btnHeroColaborar) btnHeroColaborar.addEventListener('click', () => { setTimeout(abrir, REDUCIR ? 0 : 250); });
   if (btnX) btnX.addEventListener('click', () => cerrar(true));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) cerrar(true); });
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-abrir-chat]')) { e.preventDefault(); abrir(); } });
@@ -6377,7 +6380,7 @@ const KPI = (() => {
       const w = leadEl && leadEl.closest ? leadEl.closest('.hpv-msg') : null;
       if (w) w.remove();
       leadEl = null;
-      const b = msgBot(); agregarParrafo(b, 'Sin problema 😊. Aquí sigo por si necesitas algo más.');
+      const b = msgBot(); agregarParrafo(b, 'Sin problema 😊. Aquí estamos por si necesitas algo más.');
     }
     else if (act === 'wa') window.open('https://wa.me/' + WA + '?text=' + encodeURIComponent(n.dataset.texto || TXT_WA_BASE), '_blank', 'noopener');
     else if (act === 'mail') window.location.href = 'mailto:' + CORREO + '?subject=' + encodeURIComponent('Quiero ayudar — Campaña Navideña') + '&body=' + encodeURIComponent(TXT_WA_BASE);
