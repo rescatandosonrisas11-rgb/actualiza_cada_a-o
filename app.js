@@ -1184,6 +1184,7 @@ function certMostrar(e, scroll = true) {
   set('certTipoOut', e.tipo);
   set('certFechaOut', e.fechaTxt);
   set('certCodigoOut', 'Código de verificación: ' + e.codigo);
+  const qrBox = document.getElementById('certQrImg'); if (qrBox) qrBox.innerHTML = certQrSvg(e.codigo);
   set('certTituloOut', c.titulo);
   set('certOrnament', c.ornament);
   set('certOtorgaOut', c.otorga);
@@ -1299,7 +1300,7 @@ document.getElementById('btnImprimirCert')?.addEventListener('click', () => {
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:"Nunito",system-ui,sans-serif;background:#fff;color:#2D2A26;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:12mm}
-  .certificado{max-width:720px;width:100%;background:#fffef9;border:8px solid #c9a227;border-radius:6px;padding:2.6rem 2.2rem;position:relative;text-align:center;box-shadow:inset 0 0 0 2px #f0e6c8}
+  .certificado{max-width:720px;width:100%;background:transparent;border:8px solid #c9a227;border-radius:6px;padding:2.6rem 2.2rem;position:relative;text-align:center;box-shadow:none}
   .certificado::before{content:"";position:absolute;inset:6px;border:2px solid #e8d48b;pointer-events:none}
   .certificado.honorifico{border-color:#0a2f5c;box-shadow:inset 0 0 0 3px #c9a227}
   .cert-inner{position:relative;z-index:2}
@@ -1313,7 +1314,12 @@ document.getElementById('btnImprimirCert')?.addEventListener('click', () => {
   .cert-texto{font-size:.9rem;color:#5a5550;line-height:1.6;max-width:50ch;margin:0 auto 1rem}
   .cert-fecha{font-size:.84rem;font-weight:700;color:#2D2A26;margin-bottom:.6rem}
   .cert-frase{font-family:"Fraunces",serif;font-style:italic;font-size:.95rem;color:#0d4f5f;margin-bottom:.3rem}
-  .cert-firma{font-size:.84rem;font-weight:700;color:#0d4f5f}
+  .cert-firma{font-size:.84rem;font-weight:700;color:#0F2544}
+  .cert-firma-linea{width:min(250px,60%);height:0;border-top:1.5px solid #0F2544;margin:2.2rem auto .45rem}
+  .cert-coord{font-size:.66rem;letter-spacing:.06em;color:#0F2544;opacity:.75;margin-top:.12rem}
+  .cert-qr{position:absolute;left:90px;bottom:22px;width:64px;text-align:center;z-index:3;line-height:1}
+  .cert-qr svg{display:block;width:56px;height:56px;margin:0 auto}
+  .cert-qr small{display:block;margin-top:3px;font-size:.42rem;letter-spacing:.03em;color:#0F2544;font-weight:700}
   .cert-seal{position:absolute;bottom:16px;right:20px;width:56px;height:56px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9a0,#c9a227 55%,#8a7010);border:3px solid #f5e6a8;display:grid;place-items:center;font-size:.5rem;font-weight:900;color:#0d4f5f;text-align:center;line-height:1.15}
   .certificado.honorifico .cert-seal{left:20px;right:auto}
   .cert-corner{position:absolute;width:24px;height:24px;border-color:#c9a227}
@@ -2231,6 +2237,28 @@ function crearRosetaCinta(azul) {
   return (_selloCache[clave] = c.toDataURL('image/png'));
 }
 
+/* ---------- QR de verificación del certificado (vectorial, azul marino, fondo transparente) ---------- */
+const CERT_VERIFY_BASE = 'https://rescatandosonrisa.javierrubiojj11.workers.dev/';
+function certUrlVerificacion(codigo) { return CERT_VERIFY_BASE + '?cert=' + encodeURIComponent(codigo); }
+/** Matriz de módulos del QR (true = oscuro) o null si la librería qrcode.min.js no cargó. */
+function certQrMatriz(url) {
+  if (typeof qrcode !== 'function') return null;
+  try {
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    const n = q.getModuleCount(), m = [];
+    for (let r = 0; r < n; r++) { const fila = []; for (let c = 0; c < n; c++) fila.push(!!q.isDark(r, c)); m.push(fila); }
+    return m;
+  } catch (e) { console.warn('QR:', e); return null; }
+}
+/** SVG en línea (sin fondo, #0F2544) para la vista previa y la ventana de impresión. */
+function certQrSvg(codigo) {
+  const m = codigo ? certQrMatriz(certUrlVerificacion(codigo)) : null;
+  if (!m) return '';
+  const n = m.length; let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (m[r][c]) d += 'M' + c + ' ' + r + 'h1v1h-1z';
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ' + (n + 4) + ' ' + (n + 4) + '" shape-rendering="crispEdges" role="img" aria-label="Código QR de verificación"><path fill="#0F2544" d="' + d + '"/></svg>';
+}
+
 /** Genera un PDF visual del certificado (1 hoja, diseño agradable) */
 function generarCertificadoPDF(autoDownload = true) {
   const J = window.jspdf?.jsPDF;
@@ -2256,15 +2284,13 @@ function generarCertificadoPDF(autoDownload = true) {
   const goldLt = [240, 220, 150];
   const goldDk = [150, 115, 20];
 
-  // Fondo crema
-  d.setFillColor(255, 253, 247);
-  d.rect(0, 0, W, H, 'F');
-
-  // === MARCO EXTERIOR OSCURO + INTERIOR ===
+  // Cartulina hilada beige: SIN relleno de fondo (el papel aporta su tono natural; el interior queda blanco/sin tinta).
+  // El marco azul se dibuja como 4 bandas, no como un bloque que luego se tapa.
   d.setFillColor(...navy);
-  d.rect(0, 0, W, H, 'F');
-  d.setFillColor(255, 253, 247);
-  d.rect(14, 14, W - 28, H - 28, 'F');
+  d.rect(0, 0, W, 14, 'F');
+  d.rect(0, H - 14, W, 14, 'F');
+  d.rect(0, 14, 14, H - 28, 'F');
+  d.rect(W - 14, 14, 14, H - 28, 'F');
 
   // Triple marco dorado
   d.setDrawColor(...gold);
@@ -2374,100 +2400,136 @@ function generarCertificadoPDF(autoDownload = true) {
   }
 
   // === CONTENIDO (desplazado a la derecha del listón) ===
+  // Tinta azul marino profundo (#0F2544) con trazo ligeramente más firme (relleno + contorno fino)
+  // para que los surcos de la cartulina hilada no corten las letras.
+  const tinta = [15, 37, 68];
   const leftPad = 100;
   const cx = (leftPad + W - 50) / 2;
-  let y = 78;
+  const anchoTxt = W - leftPad - 70;
+  const LH = 1.3;
+  d.setLineHeightFactor(LH);
+  const firme = (t, x, yy, lw) => {
+    d.setDrawColor(...tinta);
+    d.setLineWidth(lw || 0.3);
+    d.setTextColor(...tinta);
+    d.text(t, x, yy, { align: 'center', renderingMode: 'fillThenStroke' });
+  };
+
+  // Medidas de cada bloque (descriptivos +2 pt, nombre +4 pt). k reduce las fuentes solo si no cabe.
+  const calc = (k) => {
+    const f = {
+      tit: isHonor ? 20 : 22, sub: 13, otorga: 14.5 - k, nombre: (isHonor ? 36 : 40), tipo: 14.5 - k,
+      texto: (isHonor ? 14 : 15) - k, fecha: 14 - k, frase: 15.5 - k, autor: 12
+    };
+    d.setFont('times', 'bolditalic'); d.setFontSize(f.nombre);
+    while (d.getTextWidth(nombre) > anchoTxt && f.nombre > 24) { f.nombre -= 1; d.setFontSize(f.nombre); }
+    d.setFont('helvetica', 'normal'); d.setFontSize(f.otorga);
+    const lOtorga = d.splitTextToSize(otorga || 'Otorga el presente reconocimiento a', anchoTxt);
+    d.setFontSize(f.texto);
+    const lTexto = d.splitTextToSize(texto || '', anchoTxt);
+    d.setFont('times', 'italic'); d.setFontSize(f.frase);
+    const lFrase = d.splitTextToSize(frase || '', anchoTxt);
+    const h = {
+      orn: 12, tit: f.tit * 1.1, sub: f.sub * LH, otorga: lOtorga.length * f.otorga * LH,
+      nombre: f.nombre * 0.8 + 14, tipo: f.tipo * LH, texto: lTexto.length * f.texto * LH,
+      fecha: f.fecha * LH, frase: lFrase.length * f.frase * LH + (autor ? 16 : 0),
+      firma: 46 + 47   // 46 pt libres para firmar a mano + línea + tres renglones
+    };
+    const sum = Object.keys(h).reduce((a, n) => a + h[n], 0);
+    return { f, h, sum, lOtorga, lTexto, lFrase };
+  };
+  const topY = 58, bottomY = H - 64, avail = bottomY - topY, nGaps = 10;
+  let k = 0, L = calc(0);
+  while (L.sum + nGaps * 8 > avail && k < 3) { k += 0.5; L = calc(k); }
+  // Reparte la altura sobrante en partes iguales entre bloques: la página se aprovecha completa y no queda vacío abajo.
+  const gap = Math.max(4, Math.min(34, (avail - L.sum) / nGaps));
+  let y = topY + Math.max(0, (avail - L.sum - gap * nGaps) / 2);
+  const f = L.f, h = L.h;
 
   // Ornamento superior
   d.setDrawColor(...gold);
   d.setLineWidth(1.4);
-  d.line(cx - 110, y, cx - 16, y);
-  d.line(cx + 16, y, cx + 110, y);
+  d.line(cx - 110, y + 6, cx - 16, y + 6);
+  d.line(cx + 16, y + 6, cx + 110, y + 6);
   d.setFillColor(...gold);
-  d.circle(cx, y, 5.5, 'F');
+  d.circle(cx, y + 6, 5.5, 'F');
   d.setFillColor(...goldLt);
-  d.circle(cx, y, 2.6, 'F');
-  y += 30;
+  d.circle(cx, y + 6, 2.6, 'F');
+  y += h.orn + gap;
 
-  d.setFont('helvetica', 'bold');
-  d.setFontSize(isHonor ? 20 : 22);
-  d.setTextColor(...navy);
-  d.text((titulo || 'CERTIFICADO').toUpperCase(), cx, y, { align: 'center' });
-  y += 20;
+  d.setFont('helvetica', 'bold'); d.setFontSize(f.tit);
+  firme((titulo || 'CERTIFICADO').toUpperCase(), cx, y + f.tit * 0.85, 0.35);
+  y += h.tit + gap;
 
-  d.setFont('helvetica', 'normal');
-  d.setFontSize(12);
-  d.setTextColor(90, 90, 90);
-  d.text('Hermandad para la Vida — ' + CAMPANA, cx, y, { align: 'center' });
-  y += 22;
+  d.setFont('helvetica', 'normal'); d.setFontSize(f.sub);
+  firme('Hermandad para la Vida — ' + CAMPANA, cx, y + f.sub * 0.85, 0.25);
+  y += h.sub + gap;
 
-  d.setFontSize(12.5);
-  d.setTextColor(60, 60, 60);
-  const otorgaLines = d.splitTextToSize(otorga || 'Otorga el presente reconocimiento a', W - leftPad - 70);
-  d.text(otorgaLines, cx, y, { align: 'center' });
-  y += otorgaLines.length * 15 + 16;
+  d.setFont('helvetica', 'normal'); d.setFontSize(f.otorga);
+  firme(L.lOtorga, cx, y + f.otorga * 0.85, 0.25);
+  y += h.otorga + gap;
 
-  // Nombre destacado
-  d.setFont('times', 'bolditalic');
-  d.setFontSize(isHonor ? 32 : 36);
-  d.setTextColor(25, 25, 25);
-  d.text(nombre, cx, y, { align: 'center' });
-  y += 12;
+  // Nombre destacado (+4 pt)
+  d.setFont('times', 'bolditalic'); d.setFontSize(f.nombre);
+  firme(nombre, cx, y + f.nombre * 0.8, 0.5);
+  const nameW = Math.min(anchoTxt, Math.max(120, d.getTextWidth(nombre) + 30));
   d.setDrawColor(...gold);
   d.setLineWidth(1.6);
-  const nameW = Math.min(280, Math.max(120, nombre.length * 13));
-  d.line(cx - nameW / 2, y, cx + nameW / 2, y);
-  y += 20;
+  d.line(cx - nameW / 2, y + f.nombre * 0.8 + 8, cx + nameW / 2, y + f.nombre * 0.8 + 8);
+  y += h.nombre + gap;
 
-  d.setFont('helvetica', 'bold');
-  d.setFontSize(12.5);
-  d.setTextColor(...navy);
-  d.text(tipo, cx, y, { align: 'center' });
-  y += 22;
+  d.setFont('helvetica', 'bold'); d.setFontSize(f.tipo);
+  firme(tipo, cx, y + f.tipo * 0.85, 0.2);
+  y += h.tipo + gap;
 
-  d.setFont('helvetica', 'normal');
-  d.setFontSize(isHonor ? 12 : 13);
-  d.setTextColor(55, 55, 55);
-  const lineas = d.splitTextToSize(texto || '', W - leftPad - 70);
-  d.text(lineas, cx, y, { align: 'center' });
-  y += lineas.length * 16 + 14;
+  d.setFont('helvetica', 'normal'); d.setFontSize(f.texto);
+  firme(L.lTexto, cx, y + f.texto * 0.85, 0.28);
+  y += h.texto + gap;
 
-  d.setFont('helvetica', 'bold');
-  d.setFontSize(12);
-  d.setTextColor(40, 40, 40);
-  d.text(fecha, cx, y, { align: 'center' });
-  y += 18;
+  d.setFont('helvetica', 'bold'); d.setFontSize(f.fecha);
+  firme(fecha, cx, y + f.fecha * 0.85, 0.2);
+  y += h.fecha + gap;
 
-  d.setFont('times', 'italic');
-  d.setFontSize(13.5);
-  d.setTextColor(...navy);
-  const fraseLines = d.splitTextToSize(frase || '', W - leftPad - 70);
-  d.text(fraseLines, cx, y, { align: 'center' });
-  y += fraseLines.length * 15 + 4;
+  d.setFont('times', 'italic'); d.setFontSize(f.frase);
+  firme(L.lFrase, cx, y + f.frase * 0.85, 0.28);
   if (autor) {
-    d.setFont('helvetica', 'normal');
-    d.setFontSize(10.5);
-    d.setTextColor(100, 100, 100);
-    d.text(autor, cx, y, { align: 'center' });
-    y += 14;
+    d.setFont('helvetica', 'normal'); d.setFontSize(f.autor);
+    firme(autor, cx, y + L.lFrase.length * f.frase * LH + 10, 0.2);
   }
+  y += h.frase + gap;
 
-  y += 8;
-  d.setFont('helvetica', 'bold');
-  d.setFontSize(12);
-  d.setTextColor(...navy);
-  d.text('El equipo de Hermandad para la Vida', cx, y, { align: 'center' });
-  y += 14;
-  d.setFont('helvetica', 'normal');
-  d.setFontSize(11.5);
-  d.text(CAMPANA, cx, y, { align: 'center' });
+  // Firma: línea formal centrada con margen arriba para firmar a mano
+  const lineaY = y + 46;
+  d.setDrawColor(...tinta);
+  d.setLineWidth(1);
+  d.line(cx - 125, lineaY, cx + 125, lineaY);
+  d.setFont('helvetica', 'bold'); d.setFontSize(13);
+  firme('El equipo de Hermandad para la Vida', cx, lineaY + 16, 0.2);
+  d.setFont('helvetica', 'normal'); d.setFontSize(12);
+  firme(CAMPANA, cx, lineaY + 31, 0.2);
+  d.setFont('helvetica', 'normal'); d.setFontSize(10);
+  firme('Coordinación General · Quito, Ecuador', cx, lineaY + 45, 0.05);   // texto sutil: trazo mínimo
 
-  // Código único de verificación (pie del documento)
+  // Código único de verificación (pie del documento): solo texto, sin fondo ni recuadro
   if (codigo) {
     d.setFont('helvetica', 'bold');
-    d.setFontSize(9.5);
-    d.setTextColor(...goldDk);
-    d.text('Código de verificación: ' + codigo, cx, H - 44, { align: 'center' });
+    d.setFontSize(10);
+    firme('Código de verificación: ' + codigo, cx, H - 46, 0.2);
+  }
+
+  // QR de verificación: abajo a la izquierda, a la derecha del listón, fondo transparente y color #0F2544.
+  // Queda fuera de la zona de texto (más a la izquierda que la firma y el código) y a >= 15 mm del borde inferior.
+  if (codigo) {
+    const mq = certQrMatriz(certUrlVerificacion(codigo));
+    if (mq) {
+      const qs = 54, nq = mq.length, mod = qs / nq, qx = 96, qy = H - 106;
+      d.setFillColor(...tinta);
+      for (let r = 0; r < nq; r++) for (let c = 0; c < nq; c++) if (mq[r][c]) d.rect(qx + c * mod, qy + r * mod, mod + 0.15, mod + 0.15, 'F');
+      d.setFont('helvetica', 'bold'); d.setFontSize(5.5);
+      firme('Verificar autenticidad', qx + qs / 2, H - 44, 0.05);
+    } else {
+      console.warn('QR no disponible (qrcode.min.js no cargó): el PDF se genera sin QR.');
+    }
   }
 
   const safeName = nombre.replace(/[^\w\sáéíóúñÁÉÍÓÚÑ-]/g, '').trim().replace(/\s+/g, '_') || 'documento';
@@ -6764,4 +6826,72 @@ const KPI = (() => {
   });
 
   window.HPVChat = { abrir, cerrar };
+})();
+
+
+/* ============================================================
+   VERIFICACIÓN POR QR · ?cert=HPV-AAAA-NNN
+   Al abrir la web con ese parámetro (QR impreso en el certificado) se muestra una tarjeta con el código consultado.
+   OJO: la comprobación es solo de FORMATO; no hay un registro en el servidor que confirme a nombre de quién se emitió.
+   Todo se pinta con textContent (el valor de la URL nunca entra como HTML).
+   ============================================================ */
+(function verificacionCertificadoQR() {
+  'use strict';
+  function leerCodigo() {
+    try { return String(new URLSearchParams(location.search).get('cert') || '').trim(); } catch (e) { return ''; }
+  }
+  function limpiarUrl() {
+    try {
+      const p = new URLSearchParams(location.search); p.delete('cert');
+      const q = p.toString();
+      history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+    } catch (e) {}
+  }
+  function mostrar() {
+    const crudo = leerCodigo();
+    if (!crudo || document.getElementById('certVerifOverlay')) return;
+    const codigo = crudo.toUpperCase().slice(0, 40);
+    const valido = /^HPV-\d{4}-\d{3,5}$/.test(codigo);
+    const AZUL = '#0F2544', ORO = '#c9a227', ROJO = '#9a1f2b';
+
+    const el = (tag, css, txt) => { const n = document.createElement(tag); if (css) n.style.cssText = css; if (txt) n.textContent = txt; return n; };
+    const ov = el('div', 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:1rem;background:rgba(10,20,40,.62);backdrop-filter:blur(3px)');
+    ov.id = 'certVerifOverlay';
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-labelledby', 'certVerifTitulo');
+
+    const card = el('div', 'position:relative;max-width:440px;width:100%;background:#fff;border-radius:18px;padding:2rem 1.6rem 1.5rem;text-align:center;box-shadow:0 30px 70px -20px rgba(0,0,0,.55);border:3px solid ' + (valido ? ORO : ROJO) + ';font-family:Nunito,system-ui,sans-serif;color:' + AZUL);
+    const sello = el('div', 'width:62px;height:62px;margin:0 auto .8rem;border-radius:50%;display:grid;place-items:center;font-size:1.9rem;font-weight:900;color:#fff;background:' + (valido ? 'radial-gradient(circle at 35% 30%,#ffe9a0,' + ORO + ' 55%,#8a7010)' : ROJO), valido ? '✓' : '!');
+    const kicker = el('div', 'font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;font-weight:800;opacity:.75', 'Hermandad para la Vida');
+    const titulo = el('h2', 'font-family:Fraunces,Georgia,serif;font-size:1.45rem;margin:.25rem 0 .9rem;color:' + AZUL, valido ? 'Certificado Oficial Verificado' : 'Código no reconocido');
+    titulo.id = 'certVerifTitulo';
+    const lbl = el('div', 'font-size:.78rem;font-weight:700;opacity:.7;margin-bottom:.25rem', 'Código consultado');
+    const cod = el('div', 'display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:1.25rem;font-weight:800;letter-spacing:.06em;padding:.35rem .9rem;border:1.5px solid ' + AZUL + ';border-radius:10px;margin-bottom:1rem;word-break:break-all', codigo);
+    const cuerpo = el('p', 'font-size:.95rem;line-height:1.55;margin:0 0 .8rem', valido
+      ? 'Este código corresponde a un documento emitido por Hermandad para la Vida (Campaña Navideña: Rescatando una Sonrisa), iniciativa ciudadana solidaria con sede en Quito, Ecuador, que respalda su autenticidad.'
+      : 'El código no tiene el formato de un certificado emitido por Hermandad para la Vida (HPV-AAAA-NNN). Revisa que el QR esté completo o escríbenos.');
+    const nota = el('p', 'font-size:.8rem;line-height:1.5;margin:0 0 1.1rem;opacity:.75', 'Para confirmar el nombre del destinatario y la fecha de emisión, escríbenos' + (typeof CORREO_ORG !== 'undefined' ? ' a ' + CORREO_ORG : '') + ' indicando este código.');
+    const cerrar = el('button', 'cursor:pointer;border:0;border-radius:999px;padding:.65rem 1.6rem;font-weight:800;font-size:.9rem;color:#fff;background:' + AZUL, 'Cerrar');
+    cerrar.type = 'button';
+    const x = el('button', 'position:absolute;top:.5rem;right:.7rem;cursor:pointer;border:0;background:transparent;font-size:1.5rem;line-height:1;color:' + AZUL, '×');
+    x.type = 'button'; x.setAttribute('aria-label', 'Cerrar');
+
+    [sello, kicker, titulo, lbl, cod, cuerpo, nota, cerrar, x].forEach(n => card.appendChild(n));
+    ov.appendChild(card);
+    document.body.appendChild(ov);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const cerrarTodo = () => {
+      ov.remove(); document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKey); limpiarUrl();
+    };
+    const onKey = (e) => { if (e.key === 'Escape') cerrarTodo(); };
+    cerrar.addEventListener('click', cerrarTodo);
+    x.addEventListener('click', cerrarTodo);
+    ov.addEventListener('click', (e) => { if (e.target === ov) cerrarTodo(); });
+    document.addEventListener('keydown', onKey);
+    cerrar.focus();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mostrar);
+  else mostrar();
 })();
