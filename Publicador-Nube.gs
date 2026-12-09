@@ -33,8 +33,8 @@
  *         Propiedad: CLAVE_ADMIN        Valor: (una clave NUEVA y larga; no uses la antigua)
  *     La clave NO se escribe en este código ni en la página web.
  *     (Opcional) Propiedad: CLAVE_EQUIPO   Valor: la clave que usarán las 7 personas del equipo.
- *     Si no la creas, la función "autorizar" la crea con el valor provisional "equipo2026":
- *     CÁMBIALA en las propiedades del script apenas termines de configurar.
+ *     Si no la creas, la función "autorizar" genera una clave temporal aleatoria y la muestra
+ *     UNA SOLA VEZ en el registro de ejecución: anótala o reemplázala en las propiedades del script.
  *  3. En el editor, elige la función "autorizar" y pulsa "Ejecutar". Acepta los permisos de
  *     Drive y Hojas de cálculo (se crea la hoja de KPI automáticamente).
  *  4. "Implementar" → "Administrar implementaciones" → lápiz → Versión: "Nueva versión" →
@@ -62,7 +62,6 @@ const SESION_MS = 2 * 60 * 60 * 1000;             // el token dura 2 horas
 const MAX_FALLOS = 3;                             // intentos fallidos consecutivos
 const BLOQUEO_MS = 5 * 60 * 1000;                 // bloqueo de 5 minutos
 const MAX_SESIONES = 30;                          // admin + equipo (7 personas, varios dispositivos)
-const CLAVE_EQUIPO_DEFECTO = 'equipo2026';        // solo se usa si CLAVE_EQUIPO no existe (la crea autorizar())
 
 // Movimientos de caja
 const HOJA_MOV = 'Movimientos_Caja';
@@ -104,15 +103,13 @@ const KPI_COLS = KPI_ENCABEZADOS.length;          // 15
 /**
  * GET.
  *  · Sin parámetros → lectura pública del contenido publicado (sin datos sensibles).
- *  · ?accion=verificarClave&clave=...  → respaldo de verificarClave (si el navegador bloquea el POST).
  *  · ?accion=estadisticas&token=...    → respaldo de estadisticas (exige token de sesión válido).
- * Nota: en GET los valores viajan en la URL; úsalo solo como respaldo.
+ * La clave nunca se acepta por GET (la URL quedaría en historiales y registros); verificarClave solo por POST.
  */
 function doGet(e) {
   try {
     const q = (e && e.parameter) || {};
     const a = String(q.accion || '').trim();
-    if (a === 'verificarClave') return respuesta_(verificarClave(q.clave));
     if (a === 'estadisticas') {
       if (!sesionValida_(q.token)) {
         return respuesta_({ ok: false, codigo: 'SESION', error: 'Sesión no válida o vencida. Vuelve a entrar al panel.' });
@@ -329,8 +326,9 @@ function autorizar() {
   const sh = hojaKpi_();
   // Clave de Registro del equipo: se crea con un valor provisional si aún no existe.
   if (!String(props_().getProperty('CLAVE_EQUIPO') || '').trim()) {
-    props_().setProperty('CLAVE_EQUIPO', CLAVE_EQUIPO_DEFECTO);
-    Logger.log('Se creó CLAVE_EQUIPO con el valor provisional "' + CLAVE_EQUIPO_DEFECTO + '". Cámbiala en Propiedades del script.');
+    const temporal = Utilities.getUuid().replace(/-/g, '');
+    props_().setProperty('CLAVE_EQUIPO', temporal);
+    Logger.log('Se creó CLAVE_EQUIPO con una clave temporal aleatoria: ' + temporal + ' — anótala o cámbiala en Propiedades del script.');
   }
   hojaMov_();   // crea la pestaña privada Movimientos_Caja
   hojaContactos_();   // crea la pestaña privada Contactos_Web
@@ -516,13 +514,11 @@ function textoRespuestaAutomatica_() {
     'Tipo de cuenta: Ahorros',
     'Número: 2201925043',
     'Nombre: Henry Rubio',
-    'CI: 1720018009',
     '',
     '- Banco: Banco Guayaquil',
     'Tipo de cuenta: Ahorros',
     'Número: 9692962',
     'Nombre: Deysi Rubio',
-    'CI: 1713617155',
     '',
     'Nos compartes tus datos como: ',
     'Nombre, correo, WhatsApp, para agregarte en nuestra página o prefieres conservar el anonimato.'

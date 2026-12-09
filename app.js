@@ -202,7 +202,6 @@ async function _nubeEnviar(obj, signal) {
   try { return await _nubeFetchPost(obj, signal); }
   catch (e) {
     if (e && e.name === 'AbortError') throw e;
-    if (obj.accion === 'verificarClave') return _nubeFetchGet({ accion: 'verificarClave', clave: obj.clave }, signal);
     if (obj.accion === 'estadisticas') return _nubeFetchGet({ accion: 'estadisticas', token: obj.token }, signal);
     throw e;
   }
@@ -585,8 +584,8 @@ function nubeImgRegalo() {
 function nubeArreglarImagenesRotas() {
   const fix = (im) => { if (im && /regalo-navidad\.png/.test(im.getAttribute('src') || '') && !im.dataset.arreglada) { im.dataset.arreglada = '1'; im.src = nubeImgRegalo(); } };
   document.addEventListener('error', (e) => { if (e.target && e.target.tagName === 'IMG') fix(e.target); }, true);
-  // Se sustituye de inmediato (sin esperar al error de carga) para no depender del archivo img/regalo-navidad.png.
-  document.querySelectorAll('img[src*="regalo-navidad"]').forEach(im => fix(im));
+  // Solo se sustituye si la imagen realmente falla (el archivo img/regalo-navidad.png no existe). Si existe, se respeta.
+  document.querySelectorAll('img[src*="regalo-navidad"]').forEach(im => { if (im.complete && im.naturalWidth === 0) fix(im); });
 }
 
 
@@ -629,18 +628,16 @@ const LOGIN_MAX_INTENTOS = 3;                                // 3 fallos seguido
 const LOGIN_BLOQUEO_MS = 2 * 60 * 1000;                      // …bloquean el formulario 2 minutos
 const LOGIN_ESTADO_KEY = 'admin_login_estado_v1';
 let _adminTimer = null;
-const ADMIN_CLAVE_TMP_KEY = 'admin_clave_tmp_v1';           // clave validada, SOLO en sessionStorage (se borra al cerrar sesión, al vencer o al cerrar la pestaña)
-let _claveMem = '';          // copia en memoria de la clave; respaldo en sessionStorage para sobrevivir a una recarga de la página
+const ADMIN_CLAVE_TMP_KEY = 'admin_clave_tmp_v1';           // solo para borrar restos antiguos de sessionStorage; la clave ya no se guarda ahí
+let _claveMem = '';          // la clave maestra vive SOLO en memoria; nunca se escribe en sessionStorage/localStorage
 let _tokenPend = null;
 let _tokenUltimoError = '';  // último motivo por el que el servidor no entregó el token (para mostrarlo en el aviso)
 
 function _claveGuardar(c) {
   _claveMem = c || '';
-  try { if (c) sessionStorage.setItem(ADMIN_CLAVE_TMP_KEY, c); else sessionStorage.removeItem(ADMIN_CLAVE_TMP_KEY); } catch (e) {}
+  try { sessionStorage.removeItem(ADMIN_CLAVE_TMP_KEY); } catch (e) {}
 }
 function _claveActual() {
-  if (_claveMem) return _claveMem;
-  try { _claveMem = sessionStorage.getItem(ADMIN_CLAVE_TMP_KEY) || ''; } catch (e) {}
   return _claveMem;
 }
 let _loginEstadoMem = { fallos: 0, hasta: 0 };
@@ -927,10 +924,14 @@ document.getElementById('modalClave')?.addEventListener('click', (e) => {
 });
 
 // Si ya está desbloqueado en esta sesión (token vigente), mostrar el panel
-if (!estaDesbloqueado()) _borrarSesionLocal();
-if (estaDesbloqueado()) {
-  desbloquearGenerador();
-}
+const _restaurarPanelAdmin = () => {
+  if (!estaDesbloqueado()) _borrarSesionLocal();
+  if (estaDesbloqueado()) {
+    desbloquearGenerador();
+  }
+};
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _restaurarPanelAdmin);
+else _restaurarPanelAdmin();
 
 // Clic en Administrador: pide clave o muestra el panel
 document.querySelectorAll('a[href="#admin"]').forEach(link => {
@@ -5297,14 +5298,8 @@ Promise.resolve()
 /* ============================================================
    ALIADOS PÚBLICOS (sección Aliados de la web)
    ============================================================ */
-const ALIADOS_DEFAULT = [
-  { id: 'a1', fijo: true, nombre: 'Javtefa Consulting', desc: 'CPA Henry Rubio & Tlga. Maricela Sánchez', email: 'javtefaconsulting@gmail.com', telefono: '0990556585' },
-  { id: 'a2', fijo: true, nombre: 'Familia Hinojosa & Rubio', desc: 'Corazón de la hermandad', email: '', telefono: '' },
-  { id: 'a3', fijo: true, nombre: 'CJM & Asociados', desc: 'Aliados solidarios', email: '', telefono: '' },
-  { id: 'a4', fijo: true, nombre: 'Altura & Sabor', desc: 'Sabor que se comparte', email: '', telefono: '' },
-  { id: 'a5', fijo: true, nombre: 'Vidrio Templado Acero Inox', desc: 'Mjg · Quito y alrededores', email: '', telefono: '0989253305' }
-];
-const ALIADOS_FIJOS_IDS = ['a1', 'a2', 'a3', 'a4', 'a5'];
+const ALIADOS_DEFAULT = [];
+const ALIADOS_FIJOS_IDS = [];
 function loadAliados() {
   try {
     const raw = nubeGet('aliados_publicos_v1');
@@ -5565,15 +5560,8 @@ renderAliadosPublicos();
 renderAliadosAdmin();
 
 let auspiciantes = JSON.parse(localStorage.getItem('auspiciantes_v1') || '[]');
-// Lista inicial de auspiciantes reales del grupo
-const AUSPICIANTES_INICIALES = [
-  { id: crypto.randomUUID(), nombre: "Javtefa Consulting", email: "javtefaconsulting@gmail.com", telefono: "0990556585" },
-  { id: crypto.randomUUID(), nombre: "Familia Hinojosa & Rubio", email: "", telefono: "" },
-  { id: crypto.randomUUID(), nombre: "CJM & Asociados", email: "", telefono: "" },
-  { id: crypto.randomUUID(), nombre: "Altura & Sabor", email: "", telefono: "" },
-  { id: crypto.randomUUID(), nombre: "Vidrio Templado Acero Inox Mjg", email: "", telefono: "0989253305" },
-  { id: crypto.randomUUID(), nombre: "Abg. Nelson Vera", email: "", telefono: "" }
-];
+// Sin datos de prueba: la lista se llena desde el panel de administrador
+const AUSPICIANTES_INICIALES = [];
 if (auspiciantes.length === 0) {
   auspiciantes = AUSPICIANTES_INICIALES;
   localStorage.setItem('auspiciantes_v1', JSON.stringify(auspiciantes));
@@ -5891,13 +5879,11 @@ const RESPUESTA_CONTACTO = [
   'Tipo de cuenta: Ahorros',
   'Número: 2201925043',
   'Nombre: Henry Rubio',
-  'CI: 1720018009',
   '',
   '- Banco: Banco Guayaquil',
   'Tipo de cuenta: Ahorros',
   'Número: 9692962',
   'Nombre: Deysi Rubio',
-  'CI: 1713617155',
   '',
   'Nos compartes tus datos como: ',
   'Nombre, correo, WhatsApp, para agregarte en nuestra página o prefieres conservar el anonimato.'
@@ -6382,8 +6368,8 @@ const KPI = (() => {
 
   /* Cuentas para aportar (mismas del modal de Contáctanos y del correo automático) */
   const CUENTAS = [
-    { banco: 'Banco Pichincha', corto: 'Pichincha', tipo: 'Ahorros', numero: '2201925043', titular: 'Henry Rubio', ci: '1720018009' },
-    { banco: 'Banco Guayaquil', corto: 'Guayaquil', tipo: 'Ahorros', numero: '9692962', titular: 'Deysi Rubio', ci: '1713617155' }
+    { banco: 'Banco Pichincha', corto: 'Pichincha', tipo: 'Ahorros', numero: '2201925043', titular: 'Henry Rubio' },
+    { banco: 'Banco Guayaquil', corto: 'Guayaquil', tipo: 'Ahorros', numero: '9692962', titular: 'Deysi Rubio' }
   ];
 
   /* ---------- Acciones (botones dentro de las burbujas) ---------- */
@@ -6575,7 +6561,7 @@ const KPI = (() => {
     CUENTAS.forEach(c => {
       const d = el('div', 'hpv-cuenta');
       d.appendChild(el('b', '', c.banco));
-      d.appendChild(el('span', '', c.tipo + ' · ' + c.titular + ' · CI ' + c.ci));
+      d.appendChild(el('span', '', c.tipo + ' · ' + c.titular));
       d.appendChild(el('code', '', c.numero));
       const bt = el('button', 'hpv-act hpv-act-oro', '📋 Copiar cuenta ' + c.corto);
       bt.type = 'button'; bt.dataset.hpvAct = 'copiar'; bt.dataset.copiar = c.numero;
@@ -6586,7 +6572,7 @@ const KPI = (() => {
   function textoCuentas() {
     if (typeof RESPUESTA_CONTACTO === 'string' && RESPUESTA_CONTACTO) return RESPUESTA_CONTACTO;   // texto oficial ya definido arriba
     const l = ['Saludos, gracias por tu gran interés de apoyar en esta campaña es un verdadero gusto.', '💳 Si deseas colaborar con un aporte económico estas son las cuentas a las cuales puedes transferir:', ''];
-    CUENTAS.forEach(c => { l.push('- Banco: ' + c.banco, 'Tipo de cuenta: ' + c.tipo, 'Número: ' + c.numero, 'Nombre: ' + c.titular, 'CI: ' + c.ci, ''); });
+    CUENTAS.forEach(c => { l.push('- Banco: ' + c.banco, 'Tipo de cuenta: ' + c.tipo, 'Número: ' + c.numero, 'Nombre: ' + c.titular, ''); });
     l.push('Nos compartes tus datos como: ', 'Nombre, correo, WhatsApp, para agregarte en nuestra página o prefieres conservar el anonimato.');
     return l.join('\n');
   }
