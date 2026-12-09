@@ -246,7 +246,7 @@ async function _nubeCargar() {
     if (j.datos && Object.keys(j.datos).length) { NUBE.datos = j.datos; NUBE.estado = 'ok'; nubeRefrescarPublico(); }
     else { NUBE.datos = null; NUBE.estado = 'vacio'; }
     nubeActualizarPanel();
-    if (esAdmin()) nubeAlDesbloquear();
+    nubeAlDesbloquear();
     return true;
   } catch (e) {
     NUBE.estado = 'error'; NUBE.error = String((e && e.message) || e);
@@ -488,8 +488,17 @@ async function nubeAlDesbloquear() {
   NUBE.promptHecho = true;
   const loc = await nubeResumenLocal(), nub = nubeResumen(NUBE.datos);
   const faltan = Object.keys(_NUBE_ROT).filter(k => nub[k] > loc[k]);
-  if (faltan.length && confirm('☁️ La nube ya tiene contenido publicado y este equipo tiene menos:\n\n' + faltan.map(k => '• ' + _NUBE_ROT[k] + ': nube ' + nub[k] + ' · este equipo ' + loc[k]).join('\n') + '\n\n¿Traer lo publicado a este equipo? (recomendado)\n\nAceptar = traer lo publicado\nCancelar = seguir con lo de este equipo')) {
-    nubeTraer(); location.reload(); return;
+  if (faltan.length) {
+    if (!estaDesbloqueado()) {
+      // Visitante normal: se aplica lo publicado en silencio, sin confirm() ni ventanas emergentes.
+      try { nubeTraer(); nubeRefrescarPublico(); } catch (e) { console.warn('Nube/traer:', e); }
+    } else {
+      // Administrador con sesión: solo se pregunta si el equipo tiene contenido propio que se podría sobrescribir.
+      const hayLocal = faltan.some(k => loc[k] > 0);
+      if (!hayLocal || confirm('☁️ La nube ya tiene contenido publicado y este equipo tiene menos:\n\n' + faltan.map(k => '• ' + _NUBE_ROT[k] + ': nube ' + nub[k] + ' · este equipo ' + loc[k]).join('\n') + '\n\n¿Traer lo publicado a este equipo? (recomendado)\n\nAceptar = traer lo publicado\nCancelar = seguir con lo de este equipo')) {
+        nubeTraer(); location.reload(); return;
+      }
+    }
   }
   try { localStorage.setItem('nube_base_v1', NUBE.actualizado || ''); } catch (e) {}
   nubeActualizarPanel();
